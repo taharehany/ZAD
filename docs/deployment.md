@@ -52,7 +52,8 @@ The transport uses an Apps Script HTML Service iframe and explicit `postMessage`
 - [x] Google Auth consent configured with an External audience and the standard Cloud project linked to Apps Script (confirmed by owner).
 - [x] Initial Apps Script web app deployed. An anonymous HTTPS probe returned HTTP 200 with the expected `CONFIG` response before Script Properties were configured.
 - [x] Web OAuth client created with the deployed Apps Script callback URI and no JavaScript origins (confirmed by owner).
-- [ ] Identify the production Pages URL. Verify the OAuth callback and configured bridge origin with a live sign-in.
+- [x] Production repository identified as `taharehany/ZAD`. The intended Pages URL is `https://taharehany.github.io/ZAD/`.
+- [ ] Verify the OAuth callback and configured bridge origin with a live sign-in.
 - [ ] Configure server-only Script Properties and deploy the /exec web application.
 - [ ] Configure the public GitHub Actions variable and verify the live GitHub Pages build.
 - [ ] Sign in as the first administrator, create a challenge, and issue an invitation.
