@@ -28,9 +28,9 @@ If Google shows `403 access_denied` and says the app is in testing, open **Googl
 
 ## GitHub Pages
 
-1. Place the project in a GitHub repository with default branch `main`. In **Settings → Pages**, set Source to **GitHub Actions**.
+1. In the repository's **Settings → Pages**, set Source to **GitHub Actions**. The workflow targets this repository's default branch, `master`. If that changes, update both branch references in `.github/workflows/pages.yml`.
 2. Under **Settings → Secrets and variables → Actions → Variables**, create repository variable `VITE_APPS_SCRIPT_URL` with the Apps Script /exec URL. Set `FRONTEND_URL` above to the final Pages URL.
-3. Push to `main` or run the workflow manually there. The build uses a relative base path and hash routing for repository Pages paths. The same build can run at a root domain if the configured frontend URL is updated to match.
+3. Push to `master` or run the workflow manually there. The build uses a relative base path and hash routing for repository Pages paths. The same build can run at a root domain if the configured frontend URL is updated to match.
 
 ## Live smoke test
 
@@ -54,8 +54,9 @@ The transport uses an Apps Script HTML Service iframe and explicit `postMessage`
 - [x] Web OAuth client created with the deployed Apps Script callback URI and no JavaScript origins (confirmed by owner).
 - [x] Production repository identified as `taharehany/ZAD`. The intended Pages URL is `https://taharehany.github.io/ZAD/`.
 - [ ] Verify the OAuth callback and configured bridge origin with a live sign-in.
-- [ ] Configure server-only Script Properties and deploy the /exec web application.
-- [ ] Configure the public GitHub Actions variable and verify the live GitHub Pages build.
+- [x] Script Properties saved. The live endpoint returned healthy, served bridge HTML for the intended origin, rejected an unrelated origin and an unauthenticated workspace read, and generated the exact registered OAuth callback in its authorization URL.
+- [x] Public GitHub Actions variable saved and Pages source set to GitHub Actions (confirmed by owner).
+- [ ] Verify a successful GitHub Actions deployment and the live Pages build.
 - [ ] Sign in as the first administrator, create a challenge, and issue an invitation.
 - [ ] Sign in independently as the invited user in a separate browser session.
 - [ ] Record progress as both users and retrieve it from another device. Confirm the corresponding rows in Sheets.
