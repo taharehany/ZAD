@@ -53,11 +53,13 @@ The transport uses an Apps Script HTML Service iframe and explicit `postMessage`
 - [x] Initial Apps Script web app deployed. An anonymous HTTPS probe returned HTTP 200 with the expected `CONFIG` response before Script Properties were configured.
 - [x] Web OAuth client created with the deployed Apps Script callback URI and no JavaScript origins (confirmed by owner).
 - [x] Production repository identified as `taharehany/ZAD`. The intended Pages URL is `https://taharehany.github.io/ZAD/`.
-- [ ] Verify the OAuth callback and configured bridge origin with a live sign-in.
+- [x] A fresh browser on the deployed Pages origin used the Apps Script bridge to open Google OAuth with the exact registered callback URI.
+- [x] Complete the OAuth callback and establish an administrator session (owner reached the challenge creation form).
 - [x] Script Properties saved. The live endpoint returned healthy, served bridge HTML for the intended origin, rejected an unrelated origin and an unauthenticated workspace read, and generated the exact registered OAuth callback in its authorization URL.
-- [x] Public GitHub Actions variable saved and Pages source set to GitHub Actions (confirmed by owner).
-- [ ] Verify a successful GitHub Actions deployment and the live Pages build.
-- [ ] Sign in as the first administrator, create a challenge, and issue an invitation.
+- [x] Pages source set to GitHub Actions (confirmed by owner).
+- [x] Verify that GitHub Actions can read the public repository variable `VITE_APPS_SCRIPT_URL`. The production build succeeded after the variable was saved at repository level.
+- [x] Verify a successful GitHub Actions deployment and the live Pages build. The deploy job passed and a fresh browser loaded the production login with HTTP 200. [Workflow run](https://github.com/taharehany/ZAD/actions/runs/47130502271)
+- [ ] Create the first challenge and issue an invitation. The initial save failed in the browser before reaching Apps Script because a reactive form object could not cross the iframe bridge. Retest after deploying the JSON payload fix.
 - [ ] Sign in independently as the invited user in a separate browser session.
 - [ ] Record progress as both users and retrieve it from another device. Confirm the corresponding rows in Sheets.
 - [ ] Confirm that the deployed Pages origin can read and write through the Apps Script bridge.

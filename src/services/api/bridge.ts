@@ -42,6 +42,8 @@ export class Bridge {
   }
 
   async call<T>(operation: string, payload: unknown, token: string | null): Promise<T> {
+    // Admin forms can contain nested Vue proxies. The RPC payload is JSON data.
+    const wirePayload: unknown = JSON.parse(JSON.stringify(payload ?? {}))
     const channel = await this.connect()
     const id = crypto.randomUUID()
     return new Promise((resolve, reject) => {
@@ -58,7 +60,7 @@ export class Bridge {
         else reject(new ApiError(envelope?.errorCode ?? 'NETWORK', envelope?.error ?? 'تعذّر الاتصال بخدمة زَاد.'))
       }
       window.addEventListener('message', receive)
-      channel.source.postMessage({ zad: 'request', nonce: channel.nonce, id, operation, payload, token }, channel.origin)
+      channel.source.postMessage({ zad: 'request', nonce: channel.nonce, id, operation, payload: wirePayload, token }, channel.origin)
     })
   }
 }
