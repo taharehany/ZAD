@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "زَاد | رحلة الالتزام اليومية",
+  "short_name": "زَاد",
+  "description": "مساحة خاصة لمتابعة الورد اليومي والمداومة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F7F8F4",
+  "theme_color": "#176B52",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

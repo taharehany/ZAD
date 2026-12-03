@@ -1,0 +1,184 @@
+import { createHmac, createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { beforeEach, expect, it } from 'vitest'
+import { dateKey } from '../src/utils/dates'
+
+type Row = Record<string, string | number | boolean>
+interface Packet { operation: string; token?: string; payload?: unknown }
+interface Reply { success: boolean; errorCode: string | null; data: unknown }
+interface Cell { userEnteredValue: Record<string, string | number | boolean> }
+interface Edit {
+  appendCells?: { sheetId: number; rows: { values: Cell[] }[] }
+  updateCells?: { start: { sheetId: number; rowIndex: number }; rows: { values: Cell[] }[] }
+}
+
+const script = ['Store', 'Domain', 'Auth', 'Admin', 'Api'].map(file => readFileSync(new URL('../apps-script/' + file + '.gs', import.meta.url), 'utf8')).join('\n')
+const challengeId = 'test-challenge'
+const owner = 'me'
+const outsider = 'another'
+const admin = 'admin'
+const token = '1'.repeat(64)
+const otherToken = '2'.repeat(64)
+const adminToken = '3'.repeat(64)
+const secret = 'a'.repeat(64)
+const properties: Record<string, string> = {
+  SPREADSHEET_ID: 'id', OAUTH_CLIENT_ID: 'client-id', OAUTH_CLIENT_SECRET: 'client-secret',
+  APP_SECRET: secret, FRONTEND_URL: 'https://example.com/zad/', WEB_APP_URL: 'https://script.google.com/macros/s/DEPLOYMENT/exec',
+}
+const hash = (value: string) => createHmac('sha256', secret).update(value).digest('hex')
+const environment = () => {
+  let current = '2026-12-02T14:00:00Z'
+  let locked = false
+  let commits = 0
+  class TestDate extends Date { static override now() { return Date.parse(current) } }
+  const rows = new Map<string, Row[]>()
+  const cache = new Map<string, string>()
+  let tables: Record<string, string[]> = {}
+  const rpc = runInNewContext(script + '\n;({ rpc, tables: SCHEMA, clock: clock_, topology: templateDays_ })', {
+    Date: TestDate, console,
+    LockService: { getScriptLock: () => ({
+      tryLock: () => !locked && (locked = true),
+      releaseLock: () => { locked = false },
+    }) },
+    Utilities: {
+      getUuid: randomUUID,
+      formatDate: (date: Date, zone: string) => dateKey(date, zone),
+      computeHmacSha256Signature: (message: string, key: string) => [...createHmac('sha256', key).update(message).digest()],
+      computeDigest: (_algorithm: string, message: string) => [...createHash('sha256').update(message).digest()],
+      DigestAlgorithm: { SHA_256: 'SHA-256' },
+    },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperties: () => properties,
+      getProperty: (key: string) => properties[key],
+    }) },
+    CacheService: { getScriptCache: () => ({
+      get: (key: string) => cache.get(key),
+      put: (key: string, value: string) => cache.set(key, value),
+      remove: (key: string) => cache.delete(key),
+    }) },
+    SpreadsheetApp: { openById: () => ({ getSheetByName: (name: string) => ({
+      getSheetId: () => Object.keys(tables).indexOf(name),
+      getLastRow: () => 1 + (rows.get(name)?.length ?? 0),
+      getRange: () => ({ getValues: () => rows.get(name)?.map(row => tables[name].map(key => row[key] ?? '')) ?? [] }),
+    }) }) },
+    Sheets: { Spreadsheets: { batchUpdate: ({ requests }: { requests: Edit[] }) => {
+      expect(locked).toBe(true)
+      commits++
+      for (const request of requests) {
+        const edit = request.appendCells ?? request.updateCells
+        if (!edit) throw new Error('unexpected edit')
+        const sheet = Object.keys(tables)[request.appendCells?.sheetId ?? request.updateCells!.start.sheetId]
+        const row = (edit.rows[0].values).map(cell => Object.values(cell.userEnteredValue)[0])
+        const record = Object.fromEntries(tables[sheet].map((key, index) => [key, row[index]]))
+        if (request.updateCells) rows.get(sheet)![request.updateCells.start.rowIndex - 1] = record
+        else rows.get(sheet)!.push(record)
+      }
+    } } },
+  }) as { rpc: (input: Packet) => Reply; tables: Record<string, string[]>; clock: (challenge: Row, now: number) => { date: string; closesAt: string } }
+  tables = rpc.tables
+  for (const name of Object.keys(tables)) rows.set(name, [])
+  const challenge = { id: challengeId, name: 'رحلة', startDate: '2026-12-01', duration: 3, timezone: 'Africa/Cairo', createdAt: '2026-11-30' }
+  rows.set('Challenges', [challenge])
+  rows.set('ActivityTemplates', [
+    { id: 'activity', challengeId, category: 'الأذكار', title: 'ذكر', type: 'counter', target: 10, unit: 'مرة',
+      active: true, effectiveDate: '2026-12-01', version: 1, sortOrder: 0 },
+  ])
+  rows.set('Users', [owner, outsider, admin].map(id => ({ id, displayName: id, authProviderId: 'sub-' + id,
+    username: id, avatar: '', role: id === admin ? 'admin' : 'participant', active: true, shareProgress: id === outsider, createdAt: '2026-11-30' })))
+  rows.set('ChallengeParticipants', [owner, outsider].map(userId => ({ challengeId, userId, status: 'active' })))
+  rows.set('Sessions', [[owner, token], [outsider, otherToken], [admin, adminToken]].map(([userId, key]) => ({
+    id: userId, userId, tokenHash: hash('session-lookup|' + key), active: true, expiresAt: '2026-12-16T00:00:00Z',
+  })))
+  return { ...rpc, rows, challenge, cache, now: (date: string) => { current = date }, commits: () => commits }
+}
+let env: ReturnType<typeof environment>
+beforeEach(() => { env = environment() })
+
+const update = () => ({ challengeId, date: '2026-12-02', activityId: 'activity', value: 17, status: 'recorded', expectedVersion: 0, requestId: randomUUID() })
+const save = (payload: unknown, session = token) => env.rpc({ operation: 'progress.upsert', token: session, payload })
+
+it('enforces active sessions, admin role, challenge membership, and ownership on the server', () => {
+  expect(env.rpc({ operation: 'workspace' }).errorCode).toBe('AUTH')
+  expect(env.rpc({ operation: 'admin.list', token }).errorCode).toBe('FORBIDDEN')
+  expect(env.rpc({ operation: 'admin.list', token: adminToken }).success).toBe(true)
+  expect(save(update(), adminToken).errorCode).toBe('FORBIDDEN')
+  expect(save({ ...update(), userId: outsider }).success).toBe(true)
+  expect(env.rows.get('DailyProgress')?.[0].userId).toBe(owner)
+  env.rows.get('Users')![0].active = false
+  expect(save(update()).errorCode).toBe('AUTH')
+})
+
+it('rejects new writes before, after, and outside the current challenge-local date', () => {
+  for (const [utc, date] of [
+    ['2026-11-30T20:00:00Z', '2026-12-01'],
+    ['2026-12-01T22:00:00Z', '2026-12-01'],
+    ['2026-12-01T21:59:59Z', '2026-12-02'],
+    ['2026-12-03T22:00:00Z', '2026-12-03'],
+  ]) {
+    env.now(utc)
+    expect(save({ ...update(), date }).errorCode).toBe('DAY_LOCKED')
+  }
+  env.now('2026-12-01T22:00:00Z')
+  expect(save(update()).success).toBe(true)
+  env.now('2026-12-02T22:00:00Z')
+  expect(save({ ...update(), date: '2026-12-03' }).success).toBe(true)
+  expect(env.clock(env.challenge, Date.parse('2026-04-23T22:10:00Z')).closesAt).toBe('2026-04-24T21:00:00.000Z')
+})
+
+it('serializes writes, deduplicates retries after midnight, and rejects concurrent stale versions', () => {
+  const first = update()
+  const saved = save(first)
+  expect(saved).toMatchObject({ success: true, data: { version: 1, value: 17, targetSnapshot: 10 } })
+  expect(save(first).data).toEqual(saved.data)
+  expect(save({ ...first, value: 9 }).errorCode).toBe('CONFLICT')
+  expect(save(update()).errorCode).toBe('CONFLICT')
+  expect(save({ ...update(), expectedVersion: 1, value: 20 }).success).toBe(true)
+  env.now('2026-12-02T22:00:00Z')
+  expect(save(first).data).toEqual(saved.data)
+  expect(save({ ...update(), expectedVersion: 2 }).errorCode).toBe('DAY_LOCKED')
+  expect(env.commits()).toBe(2)
+  expect(env.rows.get('DailyProgress')).toHaveLength(1)
+})
+
+it('revalidates date locking on reflections and stores spreadsheet input as literal text', () => {
+  const reflection = { challengeId, date: '2026-12-02', expectedVersion: 0, requestId: randomUUID(), text: '=123' }
+  const packet = { operation: 'reflection.upsert', token, payload: reflection }
+  expect(env.rpc(packet)).toMatchObject({ success: true, data: { text: '=123' } })
+  expect(env.rows.get('DailyReflections')?.[0].text).toBe('=123')
+  expect(env.rpc(packet).data).toEqual({ text: '=123', version: 1 })
+  env.now('2026-12-02T22:00:00Z')
+  expect(env.rpc({ ...packet, payload: { ...reflection, requestId: randomUUID() } }).errorCode).toBe('DAY_LOCKED')
+})
+
+it('shares only consented aggregates and preserves historical targets after template edits', () => {
+  expect(save(update()).success).toBe(true)
+  expect(save({ ...update(), status: 'na' }, otherToken).success).toBe(true)
+  const session = { operation: 'workspace', token }
+  const first = env.rpc(session).data
+  expect(first).toMatchObject({ participants: [{ id: outsider, completion: 0, heatmap: [0, 0, -1] }] })
+  expect(JSON.stringify(first)).not.toMatch(/"status":"na"|authProviderId|tokenHash/)
+  expect(env.rpc({ operation: 'admin.mutate', token: adminToken, payload: {
+    kind: 'activity', activity: { ...env.rows.get('ActivityTemplates')?.[0], target: 20 },
+  } }).success).toBe(true)
+  const workspace = env.rpc(session).data as { days: { activities: { target: number }[] }[] }
+  expect(workspace.days.map(day => day.activities[0].target)).toEqual([10, 10, 20])
+})
+
+it('binds a verified login ticket to the browser and consumes an invite at most once', () => {
+  const inviteHash = hash('invite|invitation')
+  const verifier = '7'.repeat(64)
+  const ticket = 'd'.repeat(64)
+  env.rows.set('Invitations', [{ id: 'invite', codeHash: inviteHash, challengeId, active: true,
+    usageCount: 0, maxUses: 1, expiresAt: '2026-12-03T10:00:00Z' }])
+  env.cache.set('ticket-' + ticket, JSON.stringify({ invite: inviteHash, proof: createHash('sha256').update(verifier).digest('hex'),
+    identity: { sub: 'new-google-sub', name: 'مشارك جديد', avatar: '', email: 'example@gmail.com' } }))
+  const signIn = (value: string) => env.rpc({ operation: 'login.finish', payload: { ticket, verifier: value } })
+  expect(signIn('8'.repeat(64)).errorCode).toBe('AUTH')
+  const first = signIn(verifier)
+  expect(first.success).toBe(true)
+  expect(signIn(verifier).data).toEqual(first.data)
+  expect(env.rows.get('Invitations')?.[0].usageCount).toBe(1)
+  expect(env.rows.get('Users')!.filter(row => row.authProviderId === 'new-google-sub')).toHaveLength(1)
+  expect(JSON.stringify(env.rows.get('Sessions'))).not.toContain((first.data as { token: string }).token)
+})

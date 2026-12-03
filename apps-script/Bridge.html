@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="referrer" content="no-referrer" />
+	</head>
+	<body data-origin="<?= origin ?>" data-nonce="<?= nonce ?>">
+		<script>
+			"use strict";
+			const { origin, nonce } = document.body.dataset;
+			const parentWindow = window.top;
+			window.addEventListener("message", (event) => {
+				const request = event.data;
+				if (
+					event.source !== parentWindow ||
+					event.origin !== origin ||
+					request?.zad !== "request" ||
+					request.nonce !== nonce ||
+					typeof request.id !== "string" ||
+					typeof request.operation !== "string"
+				)
+					return;
+				const respond = (envelope) =>
+					parentWindow.postMessage(
+						{ id: request.id, nonce, envelope },
+						origin,
+					);
+				google.script.run
+					.withSuccessHandler(respond)
+					.withFailureHandler(() =>
+						respond({
+							success: false,
+							data: null,
+							error: "تعذّر الاتصال بخدمة زَاد.",
+							errorCode: "NETWORK",
+							serverTime: null,
+						}),
+					)
+					.rpc({
+						operation: request.operation,
+						payload: request.payload ?? {},
+						token: request.token ?? null,
+					});
+			});
+			parentWindow.postMessage({ zad: "ready", nonce }, origin);
+		</script>
+	</body>
+</html>

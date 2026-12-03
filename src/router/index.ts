@@ -1,0 +1,17 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  scrollBehavior: () => ({ top: 0 }),
+  routes: [
+    { path: '/', name: 'home', component: () => import('../features/challenges/HomePage.vue') },
+    { path: '/day/:date?', name: 'day', component: () => import('../features/daily-tracker/DailyPage.vue') },
+    { path: '/journey', name: 'journey', component: () => import('../features/challenges/JourneyPage.vue') },
+    { path: '/statistics', name: 'statistics', component: () => import('../features/statistics/StatisticsPage.vue') },
+    { path: '/companions', name: 'companions', component: () => import('../features/participants/ParticipantsPage.vue') },
+    { path: '/settings', name: 'settings', component: () => import('../features/settings/SettingsPage.vue') },
+    { path: '/admin', name: 'admin', component: () => import('../features/admin/AdminPage.vue') },
+    { path: '/auth-return', name: 'auth-return', component: () => import('../features/auth/LoginPage.vue') },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+})
