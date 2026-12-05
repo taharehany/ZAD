@@ -103,7 +103,9 @@ function doGet(event) {
       page.message = '';
       try { page.url = oauthReturn_(query, config); }
       catch (error) { page.message = error.code ? error.message : 'تعذّر تسجيل الدخول.'; }
-      return page.evaluate().setTitle('زَاد | تسجيل الدخول');
+      return page.evaluate()
+        .setTitle('زَاد | تسجيل الدخول')
+        .addMetaTag('viewport', 'width=device-width, initial-scale=1');
     }
     return json_(envelope_({ service: 'zad', transport: 'html-service' }));
   } catch (error) {

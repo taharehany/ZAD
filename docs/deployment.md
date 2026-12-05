@@ -26,6 +26,8 @@ For edits, update the existing Apps Script deployment to a new version so its re
 
 If Google shows `403 access_denied` and says the app is in testing, open **Google Auth Platform → Audience → Test users** in the linked Cloud project. Verify that the exact Google account shown on the error screen is saved there, including the deployment owner for Apps Script authorization. Retry from the Apps Script editor using that account.
 
+If the second account sees Google's “unable to open the file” page, retry from the ZAD home page in a fresh private window or a separate browser profile with only the participant's Google account. Apps Script does not support multiple simultaneous Google sign-ins in one browser session. If the error persists in isolation, record whether it happened before or after account selection and check Apps Script **Executions** for a corresponding request. Keep the production spreadsheet restricted. [Apps Script multi-account troubleshooting](https://developers.google.com/apps-script/guides/support/troubleshooting#issues_with_multiple_google_accounts)
+
 ## GitHub Pages
 
 1. In the repository's **Settings → Pages**, set Source to **GitHub Actions**. The workflow targets this repository's default branch, `master`. If that changes, update both branch references in `.github/workflows/pages.yml`.

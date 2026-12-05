@@ -4,39 +4,210 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="referrer" content="no-referrer" />
+		<title>زَاد | تسجيل الدخول</title>
 		<style>
+			:root {
+				color-scheme: light dark;
+				--background: #f7f8f4;
+				--surface: #fff;
+				--text: #172d25;
+				--muted: #52665c;
+				--line: #dbe7dd;
+				--success-bg: #e9f4ed;
+				--success: #176b52;
+				--error-bg: #fbeee9;
+				--error: #954134;
+				--shadow: 0 20px 60px #172d2514;
+			}
+			* {
+				box-sizing: border-box;
+			}
 			body {
-				min-height: 90vh;
+				margin: 0;
+				min-height: 100vh;
+				min-height: 100dvh;
 				display: grid;
-				place-content: center;
-				background: #f7f8f4;
-				color: #172d25;
-				font:
-					17px/1.6 system-ui,
-					sans-serif;
+				place-items: center;
 				padding: 20px;
+				background: var(--background);
+				color: var(--text);
+				font:
+					1rem/1.65 system-ui,
+					"Segoe UI",
+					Tahoma,
+					sans-serif;
 			}
 			main {
-				border: 1px solid #dbe7dd;
-				padding: 30px;
-				background: white;
-				border-radius: 18px;
+				width: min(100%, 440px);
+				overflow: hidden;
+				border: 1px solid var(--line);
+				border-radius: 24px;
+				background: var(--surface);
+				box-shadow: var(--shadow);
 			}
-			a {
-				display: inline-block;
+			.brand {
+				position: relative;
+				isolation: isolate;
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				padding: 20px clamp(20px, 6vw, 32px);
+				background: #155743;
+				color: #fff8e8;
+				font-size: 1.35rem;
+				font-weight: 700;
+			}
+			.brand::before {
+				position: absolute;
+				z-index: -1;
+				inset: 0;
+				content: "";
+				background: radial-gradient(
+						circle,
+						#e5c99155 1px,
+						transparent 1.5px
+					)
+					0 0 / 14px 14px;
+				mask-image: linear-gradient(to left, transparent, #000);
+			}
+			.brand-mark {
+				display: grid;
+				width: 42px;
+				height: 42px;
+				place-items: center;
+				border: 1px solid #e5c99155;
+				border-radius: 12px;
+				background: #e5c9911c;
+				color: #e5c991;
+			}
+			.brand-mark svg {
+				width: 29px;
+				height: 29px;
+			}
+			.content {
+				padding: 28px clamp(20px, 6vw, 32px) 32px;
+				text-align: center;
+			}
+			.status-icon {
+				display: inline-grid;
+				width: 54px;
+				height: 54px;
+				place-items: center;
+				border-radius: 16px;
+				background: var(--success-bg);
+				color: var(--success);
+			}
+			.status-icon.error {
+				background: var(--error-bg);
+				color: var(--error);
+			}
+			.status-icon svg {
+				width: 26px;
+				height: 26px;
+			}
+			h1 {
+				margin: 14px 0 6px;
+				font-size: clamp(1.35rem, 5vw, 1.7rem);
+				line-height: 1.4;
+			}
+			p {
+				margin: 0;
+				color: var(--muted);
+				overflow-wrap: anywhere;
+			}
+			.return-button {
+				display: block;
+				margin-top: 24px;
+				min-height: 48px;
+				padding: 11px 16px;
+				border-radius: 12px;
 				background: #176b52;
-				color: white;
-				padding: 8px 15px;
-				border-radius: 9px;
+				color: #fff;
+				font-weight: 700;
 				text-decoration: none;
+			}
+			.return-button:hover {
+				background: #125641;
+			}
+			.return-button:focus-visible {
+				outline: 3px solid #b1823f;
+				outline-offset: 3px;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--background: #0b1512;
+					--surface: #12221c;
+					--text: #eaf3ee;
+					--muted: #b1c7ba;
+					--line: #2a4035;
+					--success-bg: #193b2d;
+					--success: #80d4b4;
+					--error-bg: #392722;
+					--error: #f0aea0;
+					--shadow: 0 20px 60px #0004;
+				}
 			}
 		</style>
 	</head>
 	<body>
-		<main>
-			<h1>زَاد</h1>
-			<p><?= message || 'أكمل تسجيل الدخول بالعودة إلى زَاد.' ?></p>
-			<a href="<?= url ?>" target="_top" rel="noreferrer">العودة إلى زَاد</a>
+		<main aria-labelledby="return-title">
+			<header class="brand">
+				<span class="brand-mark" aria-hidden="true">
+					<svg viewBox="0 0 40 40" fill="none">
+						<path
+							d="m20 4 5 11 11 5-11 5-5 11-5-11-11-5 11-5zM10 10l5.5 10L10 30l10-5.5L30 30l-5.5-10L30 10l-10 5.5z"
+							stroke="currentColor"
+							stroke-width="1.4"
+							stroke-linejoin="round"
+						/>
+						<circle cx="20" cy="20" r="1.5" fill="currentColor" />
+					</svg>
+				</span>
+				<span>زَاد</span>
+			</header>
+			<div class="content">
+				<? if (message) { ?>
+				<span class="status-icon error" aria-hidden="true">
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linecap="round"
+					>
+						<circle cx="12" cy="12" r="9" />
+						<path d="M12 7.5v5m0 3.5h.01" />
+					</svg>
+				</span>
+				<h1 id="return-title">تعذّر تسجيل الدخول</h1>
+				<p><?= message ?></p>
+				<? } else { ?>
+				<span class="status-icon" aria-hidden="true">
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					>
+						<circle cx="12" cy="12" r="9" />
+						<path d="m8.5 12 2.3 2.4 4.7-4.8" />
+					</svg>
+				</span>
+				<h1 id="return-title">أكمل تسجيل الدخول</h1>
+				<p>
+					اضغط على الزر للرجوع إلى زَاد وإكمال تسجيل الدخول في نفس التبويب.
+				</p>
+				<? } ?>
+				<a
+					class="return-button"
+					href="<?= url ?>"
+					target="_top"
+					rel="noreferrer"
+					>العودة إلى زَاد</a
+				>
+			</div>
 		</main>
 	</body>
 </html>
