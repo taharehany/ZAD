@@ -1,4 +1,4 @@
-import { createHmac, createHash, randomUUID } from 'node:crypto'
+import { createHmac, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { beforeEach, expect, it } from 'vitest'
@@ -22,12 +22,13 @@ const token = '1'.repeat(64)
 const otherToken = '2'.repeat(64)
 const adminToken = '3'.repeat(64)
 const secret = 'a'.repeat(64)
-const properties: Record<string, string> = {
+const baseProperties: Record<string, string> = {
   SPREADSHEET_ID: 'id', OAUTH_CLIENT_ID: 'client-id', OAUTH_CLIENT_SECRET: 'client-secret',
   APP_SECRET: secret, FRONTEND_URL: 'https://example.com/zad/', WEB_APP_URL: 'https://script.google.com/macros/s/DEPLOYMENT/exec',
 }
 const hash = (value: string) => createHmac('sha256', secret).update(value).digest('hex')
 const environment = () => {
+  const properties = { ...baseProperties }
   let current = '2026-12-02T14:00:00Z'
   let locked = false
   let commits = 0
@@ -90,7 +91,7 @@ const environment = () => {
   rows.set('Sessions', [[owner, token], [outsider, otherToken], [admin, adminToken]].map(([userId, key]) => ({
     id: userId, userId, tokenHash: hash('session-lookup|' + key), active: true, expiresAt: '2026-12-16T00:00:00Z',
   })))
-  return { ...rpc, rows, challenge, cache, now: (date: string) => { current = date }, commits: () => commits }
+  return { ...rpc, rows, challenge, cache, properties, now: (date: string) => { current = date }, commits: () => commits }
 }
 let env: ReturnType<typeof environment>
 beforeEach(() => { env = environment() })
@@ -181,4 +182,47 @@ it('binds a verified login ticket to the browser and consumes an invite at most 
   expect(env.rows.get('Invitations')?.[0].usageCount).toBe(1)
   expect(env.rows.get('Users')!.filter(row => row.authProviderId === 'new-google-sub')).toHaveLength(1)
   expect(JSON.stringify(env.rows.get('Sessions'))).not.toContain((first.data as { token: string }).token)
+})
+
+function loginWithoutInvite(sub: string, email: string) {
+  const ticket = randomBytes(32).toString('hex')
+  const verifier = randomBytes(32).toString('hex')
+  env.cache.set('ticket-' + ticket, JSON.stringify({
+    invite: '', proof: createHash('sha256').update(verifier).digest('hex'),
+    identity: { sub, email, name: 'مشارك جديد', avatar: '' },
+  }))
+  return env.rpc({ operation: 'login.finish', payload: { ticket, verifier } })
+}
+
+it('allows temporary signup without granting membership, admin access, or progress sharing', () => {
+  const identity = ['open-signup-user', 'participant@gmail.com'] as const
+  expect(env.rpc({ operation: 'registration.status' }).data).toBe(false)
+  expect(loginWithoutInvite(...identity).errorCode).toBe('INVITE_REQUIRED')
+
+  env.properties.OPEN_SIGNUP = 'true'
+  expect(env.rpc({ operation: 'registration.status' }).data).toBe(true)
+  const result = loginWithoutInvite(...identity)
+  expect(result.success).toBe(true)
+  const participantToken = (result.data as { token: string }).token
+  expect(env.rpc({ operation: 'workspace', token: participantToken }).data).toMatchObject({
+    user: { role: 'participant', shareProgress: false }, challenges: [],
+  })
+  expect(env.rpc({ operation: 'admin.list', token: participantToken }).errorCode).toBe('FORBIDDEN')
+  expect(save(update(), participantToken).errorCode).toBe('FORBIDDEN')
+
+  env.properties.OPEN_SIGNUP = 'false'
+  expect(env.rpc({ operation: 'registration.status' }).data).toBe(false)
+  expect(loginWithoutInvite('another-new-user', 'other@gmail.com').errorCode).toBe('INVITE_REQUIRED')
+  expect(loginWithoutInvite(...identity).success).toBe(true)
+})
+
+it('keeps open signup closed until the first administrator is initialized', () => {
+  env.rows.set('Users', [])
+  env.properties.OPEN_SIGNUP = 'true'
+  env.properties.BOOTSTRAP_ADMIN_EMAIL = 'first-admin@gmail.com'
+  expect(env.rpc({ operation: 'registration.status' }).data).toBe(false)
+  expect(loginWithoutInvite('new-user', 'participant@gmail.com').errorCode).toBe('INVITE_REQUIRED')
+  expect(loginWithoutInvite('first-admin', 'first-admin@gmail.com').success).toBe(true)
+  expect(env.rows.get('Users')?.[0].role).toBe('admin')
+  expect(env.rpc({ operation: 'registration.status' }).data).toBe(true)
 })

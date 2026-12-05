@@ -213,6 +213,7 @@ export const demoAdapter: Adapter = {
     write(data)
     return { code }
   },
+  async registrationOpen() { return false },
   async beginLogin() {},
   async finishLogin() {},
   async logout() {},

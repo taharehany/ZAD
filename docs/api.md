@@ -8,6 +8,7 @@ Every RPC envelope contains `success`, `data`, `error`, `errorCode`, and `server
 |---|---|---|
 | login.begin | invite, proof (SHA-256 of browser verifier) | Google consent URL |
 | login.finish | ticket, verifier | Session token |
+| registration.status | — | Public boolean indicating whether a verified account can register without an invitation |
 | session / me | — | Current user's public profile |
 | logout | — | Revokes current session |
 | workspace | optional challengeId | Memberships, selected challenge, clock, own day records and summaries shared by consenting participants. Used by home, daily tracker and statistics. |

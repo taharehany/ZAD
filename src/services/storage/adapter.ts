@@ -13,6 +13,7 @@ export interface Adapter {
   admin(): Promise<AdminData>
   administer(action: AdminAction): Promise<{ code?: string }>
   aggregate(challengeId: string): Promise<Participant[]>
+  registrationOpen(): Promise<boolean>
   beginLogin(invite: string): Promise<void>
   finishLogin(ticket: string): Promise<void>
   logout(): Promise<void>

@@ -37,6 +37,7 @@ function rpc(request) {
 
 function dispatch_(store, operation, input, token, config, now) {
   if (operation === 'login.finish') return loginFinish_(store, input, config, now);
+  if (operation === 'registration.status') return registrationOpen_(store, config);
   const { user, session } = authenticate_(store, token, now);
   if (operation.startsWith('admin.')) assert_(user.role === 'admin', 'FORBIDDEN', 'هذه الصفحة للمشرفين فقط.');
   switch (operation) {

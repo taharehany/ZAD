@@ -18,6 +18,7 @@ const production: Adapter = {
   admin: () => call('admin.list'),
   administer: action => call('admin.mutate', action),
   aggregate: challengeId => call('aggregate', { challengeId }),
+  registrationOpen: () => bridge.call<boolean>('registration.status', {}, null),
   async beginLogin(invite) {
     const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('')
     sessionStorage.setItem(verifierKey, verifier)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { LoaderCircle, LockKeyhole } from "lucide-vue-next";
 import { adapter } from "../../services/api";
 import BrandMark from "../../components/ui/BrandMark.vue";
@@ -8,6 +8,14 @@ defineProps<{ error?: string }>();
 const invite = ref("");
 const waiting = ref(false);
 const loginError = ref("");
+const openSignup = ref(false);
+onMounted(async () => {
+	try {
+		openSignup.value = await adapter.registrationOpen();
+	} catch {
+		// Older deployments and offline browsers can still show the standard form.
+	}
+});
 async function login() {
 	if (waiting.value) return;
 	waiting.value = true;
@@ -30,15 +38,18 @@ async function login() {
 			<h1>زَاد</h1>
 			<p class="muted">مساحتك الخاصة لمتابعة وردك، يومًا بعد يوم.</p>
 			<form class="form-stack" @submit.prevent="login">
-				<label
-					>رمز الدعوة <span class="muted">(عند التسجيل لأول مرة)</span
+				<!-- <label
+					>رمز الدعوة
+					<span class="muted">{{
+						openSignup ? "(اختياري)" : "(عند التسجيل لأول مرة)"
+					}}</span
 					><input
 						v-model="invite"
 						:disabled="waiting"
 						dir="ltr"
 						autocomplete="off"
 						maxlength="100"
-				/></label>
+				/></label> -->
 				<button type="submit" class="button primary" :disabled="waiting">
 					<LoaderCircle
 						v-if="waiting"

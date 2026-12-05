@@ -19,10 +19,13 @@
 | OAUTH_CLIENT_SECRET | Google OAuth web client secret |
 | BOOTSTRAP_ADMIN_EMAIL | Verified Gmail or managed Google Workspace account for the first admin |
 | BOOTSTRAP_ADMIN_SUB | Optional exact Google subject to use for first admin bootstrap |
+| OPEN_SIGNUP | Optional. Set to `true` to temporarily allow verified Google accounts to register without an invite once an active admin exists. Remove it or set it to `false` to require invites again. |
 
 7. Open the deployed app with the bootstrap account once. Create the first challenge in **إدارة الرحلة**, generate an invitation, and share the code privately through your existing group channel. For maintenance, run `pruneExpiredSessions_` in the script editor or configure a time-driven trigger under the deployment owner.
 
 For edits, update the existing Apps Script deployment to a new version so its registered redirect URL stays stable. Workspace domain restrictions may prevent anonymous web-app deployments, in which case a permitted deployment owner or organization policy change is required.
+
+Once a version that supports `OPEN_SIGNUP` is deployed, change the property in **Project Settings → Script Properties** to open or close registration without redeploying. A signup without an invitation creates a participant account without challenge memberships. An admin can add that account from **إدارة الرحلة → المشاركون**. Turning off open signup leaves accounts and memberships in place.
 
 If Google shows `403 access_denied` and says the app is in testing, open **Google Auth Platform → Audience → Test users** in the linked Cloud project. Verify that the exact Google account shown on the error screen is saved there, including the deployment owner for Apps Script authorization. Retry from the Apps Script editor using that account.
 

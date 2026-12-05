@@ -75,6 +75,11 @@ function oauthReturn_(query, config) {
   return config.FRONTEND_URL + '#/auth-return?ticket=' + ticket;
 }
 
+function registrationOpen_(store, config) {
+  return config.OPEN_SIGNUP === 'true' &&
+    store.all('Users').some(user => user.role === 'admin' && user.active);
+}
+
 function loginFinish_(store, input, config, now) {
   invalid_(HEX_ID.test(input.ticket) && HEX_ID.test(input.verifier));
   throttle_('login-finish', 90, 60);
@@ -98,7 +103,8 @@ function loginFinish_(store, input, config, now) {
     (Boolean(config.BOOTSTRAP_ADMIN_EMAIL) && config.BOOTSTRAP_ADMIN_EMAIL.toLowerCase() === identity.email &&
       (identity.email.endsWith('@gmail.com') || identity.hostedDomain)));
   const timestamp = new Date(now).toISOString();
-  assert_(person || bootstrap || ticket.invite, 'INVITE_REQUIRED', 'يلزم رمز دعوة صالح للتسجيل.');
+  assert_(person || bootstrap || ticket.invite || registrationOpen_(store, config),
+    'INVITE_REQUIRED', 'يلزم رمز دعوة صالح للتسجيل.');
   if (!person) {
     const id = uuid_();
     person = {
