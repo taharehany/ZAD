@@ -1,7 +1,15 @@
 import { ApiError } from '../storage/adapter'
 
-interface Envelope<T> { success: boolean; data: T; error: string | null; errorCode: string | null; serverTime: string }
+export interface Envelope<T> { success: boolean; data: T; error: string | null; errorCode: string | null; serverTime: string }
 const googleOrigin = /^https:\/\/(?:[a-z0-9-]+\.)?(?:googleusercontent\.com|script\.google\.com)$/
+
+export function appsScriptEndpoint(endpoint: string) {
+  const url = new URL(endpoint)
+  if (url.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname)) {
+    throw new ApiError('CONFIG', 'رابط خدمة زَاد غير صالح.')
+  }
+  return url
+}
 
 export class Bridge {
   private channel?: Promise<{ source: Window; origin: string; nonce: string }>
@@ -11,11 +19,7 @@ export class Bridge {
   private connect() {
     if (this.channel) return this.channel
     this.channel = new Promise((resolve, reject) => {
-      const url = new URL(this.endpoint)
-      if (url.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname)) {
-        reject(new ApiError('CONFIG', 'رابط خدمة زَاد غير صالح.'))
-        return
-      }
+      const url = appsScriptEndpoint(this.endpoint)
       const nonce = crypto.randomUUID()
       url.searchParams.set('bridge', nonce)
       url.searchParams.set('origin', location.origin)

@@ -2,13 +2,13 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkspace } from '../stores/workspace'
-import { adapter, hasSession } from '../services/api'
+import { adapter, finishGoogleLogin, hasSession } from '../services/api'
 import AppShell from '../components/layout/AppShell.vue'
 import BrandMark from '../components/ui/BrandMark.vue'
 import LoadingState from '../components/ui/LoadingState.vue'
 import LoginPage from '../features/auth/LoginPage.vue'
 import { registerUpdates } from './pwa'
-import { navigationPending } from '../router'
+import { googleOAuthReturn, navigationPending } from '../router'
 
 const store = useWorkspace()
 const router = useRouter()
@@ -35,10 +35,14 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', onVisible)
   timer = setInterval(store.refreshClock, 1000)
   const match = location.hash.match(/^#\/auth-return\?ticket=([a-f0-9]+)$/)
-  if (match) {
+  const google = adapter.demo ? null : googleOAuthReturn
+  if (match || google) {
     finishingLogin.value = true
     await router.replace({ name: 'home' })
-    try { await adapter.finishLogin(match[1]) }
+    try {
+      if (google) await finishGoogleLogin(google.code, google.state)
+      else if (match) await adapter.finishLogin(match[1])
+    }
     catch (error) { loginError.value = error instanceof Error ? error.message : 'تعذّر إتمام تسجيل الدخول.' }
     finally { finishingLogin.value = false }
   }

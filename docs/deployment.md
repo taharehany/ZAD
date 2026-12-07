@@ -20,6 +20,7 @@
 | BOOTSTRAP_ADMIN_EMAIL | Verified Gmail or managed Google Workspace account for the first admin |
 | BOOTSTRAP_ADMIN_SUB | Optional exact Google subject to use for first admin bootstrap |
 | OPEN_SIGNUP | Optional. Set to `true` to temporarily allow verified Google accounts to register without an invite once an active admin exists. Remove it or set it to `false` to require invites again. |
+| OAUTH_RETURN_TO_FRONTEND | Optional. Set to `true` to use the exact `FRONTEND_URL` as the Google OAuth redirect after deploying the updated frontend and Apps Script. |
 
 7. Open the deployed app with the bootstrap account once. Create the first challenge in **إدارة الرحلة**, generate an invitation, and share the code privately through your existing group channel. For maintenance, run `pruneExpiredSessions_` in the script editor or configure a time-driven trigger under the deployment owner.
 
@@ -30,6 +31,8 @@ Once a version that supports `OPEN_SIGNUP` is deployed, change the property in *
 If Google shows `403 access_denied` and says the app is in testing, open **Google Auth Platform → Audience → Test users** in the linked Cloud project. Verify that the exact Google account shown on the error screen is saved there, including the deployment owner for Apps Script authorization. Retry from the Apps Script editor using that account.
 
 If the second account sees Google's “unable to open the file” page, retry from the ZAD home page in a fresh private window or a separate browser profile with only the participant's Google account. Apps Script does not support multiple simultaneous Google sign-ins in one browser session. If the error persists in isolation, record whether it happened before or after account selection and check Apps Script **Executions** for a corresponding request. Keep the production spreadsheet restricted. [Apps Script multi-account troubleshooting](https://developers.google.com/apps-script/guides/support/troubleshooting#issues_with_multiple_google_accounts)
+
+If the failure happens after selecting a Google account, ZAD can return the browser directly to Pages and send the authorization code to Apps Script with Google cookies omitted. Add the exact `FRONTEND_URL` including its trailing slash to the existing OAuth client's **Authorized redirect URIs** and keep the existing `WEB_APP_URL` entry. Deploy both updated codebases before setting `OAUTH_RETURN_TO_FRONTEND=true` in Script Properties. Changing the property back to `false` restores the Apps Script return page for new sign-ins.
 
 ## GitHub Pages
 

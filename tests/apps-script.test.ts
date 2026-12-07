@@ -35,9 +35,22 @@ const environment = () => {
   class TestDate extends Date { static override now() { return Date.parse(current) } }
   const rows = new Map<string, Row[]>()
   const cache = new Map<string, string>()
+  const oauthRedirects: string[] = []
   let tables: Record<string, string[]> = {}
-  const rpc = runInNewContext(script + '\n;({ rpc, tables: SCHEMA, clock: clock_, topology: templateDays_ })', {
+  const rpc = runInNewContext(script + '\n;({ rpc, tables: SCHEMA, clock: clock_, oauthReturn: oauthReturn_ })', {
     Date: TestDate, console,
+    UrlFetchApp: {
+      fetch: (url: string, options: { payload?: { redirect_uri: string } }) => {
+        const exchanging = url === 'https://oauth2.googleapis.com/token'
+        if (exchanging) oauthRedirects.push(options.payload!.redirect_uri)
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify(exchanging
+            ? { access_token: 'fake-access-token' }
+            : { email_verified: true, sub: 'test-google-member', email: 'member@gmail.com', name: 'مشارك' }),
+        }
+      },
+    },
     LockService: { getScriptLock: () => ({
       tryLock: () => !locked && (locked = true),
       releaseLock: () => { locked = false },
@@ -76,7 +89,8 @@ const environment = () => {
         else rows.get(sheet)!.push(record)
       }
     } } },
-  }) as { rpc: (input: Packet) => Reply; tables: Record<string, string[]>; clock: (challenge: Row, now: number) => { date: string; closesAt: string } }
+  }) as { rpc: (input: Packet) => Reply; tables: Record<string, string[]>; clock: (challenge: Row, now: number) => { date: string; closesAt: string };
+    oauthReturn: (query: { code: string; state: string }, config: Record<string, string>) => string }
   tables = rpc.tables
   for (const name of Object.keys(tables)) rows.set(name, [])
   const challenge = { id: challengeId, name: 'رحلة', startDate: '2026-12-01', duration: 3, timezone: 'Africa/Cairo', createdAt: '2026-11-30' }
@@ -91,7 +105,7 @@ const environment = () => {
   rows.set('Sessions', [[owner, token], [outsider, otherToken], [admin, adminToken]].map(([userId, key]) => ({
     id: userId, userId, tokenHash: hash('session-lookup|' + key), active: true, expiresAt: '2026-12-16T00:00:00Z',
   })))
-  return { ...rpc, rows, challenge, cache, properties, now: (date: string) => { current = date }, commits: () => commits }
+  return { ...rpc, rows, challenge, cache, properties, oauthRedirects, now: (date: string) => { current = date }, commits: () => commits }
 }
 let env: ReturnType<typeof environment>
 beforeEach(() => { env = environment() })
@@ -225,4 +239,37 @@ it('keeps open signup closed until the first administrator is initialized', () =
   expect(loginWithoutInvite('first-admin', 'first-admin@gmail.com').success).toBe(true)
   expect(env.rows.get('Users')?.[0].role).toBe('admin')
   expect(env.rpc({ operation: 'registration.status' }).data).toBe(true)
+})
+
+it('binds the Pages OAuth code exchange to the same browser and keeps the Apps Script callback as the default', () => {
+  const verifier = randomBytes(32).toString('hex')
+  const proof = createHash('sha256').update(verifier).digest('hex')
+  const begin = () => {
+    const response = env.rpc({ operation: 'login.begin', payload: { proof } })
+    expect(response.success).toBe(true)
+    return new URL((response.data as { url: string }).url)
+  }
+  const exchange = (state: string, verifier: string) =>
+    env.rpc({ operation: 'login.exchange', payload: { code: 'test-google-code', state, verifier } })
+
+  const legacy = begin()
+  expect(legacy.searchParams.get('redirect_uri')).toBe(env.properties.WEB_APP_URL)
+  const legacyState = legacy.searchParams.get('state')!
+  expect(exchange(legacyState, verifier).errorCode).toBe('AUTH')
+  expect(env.oauthReturn({ code: 'legacy-code', state: legacyState }, env.properties)).toContain('#/auth-return?ticket=')
+
+  env.properties.OAUTH_RETURN_TO_FRONTEND = 'true'
+  env.properties.OPEN_SIGNUP = 'true'
+  const pages = begin()
+  const state = pages.searchParams.get('state')!
+  expect(pages.searchParams.get('redirect_uri')).toBe(env.properties.FRONTEND_URL)
+  expect(exchange(state, randomBytes(32).toString('hex')).errorCode).toBe('AUTH')
+  expect(env.oauthRedirects).toEqual([env.properties.WEB_APP_URL])
+  const exchanged = exchange(state, verifier)
+  expect(exchanged.success).toBe(true)
+  expect(env.oauthRedirects).toEqual([env.properties.WEB_APP_URL, env.properties.FRONTEND_URL])
+  expect(exchange(state, verifier).errorCode).toBe('AUTH')
+  const { ticket } = exchanged.data as { ticket: string }
+  expect(env.rpc({ operation: 'login.finish', payload: { ticket, verifier } }).success).toBe(true)
+  expect(env.rows.get('Users')?.find(person => person.authProviderId === 'test-google-member')).toMatchObject({ role: 'participant', shareProgress: false })
 })

@@ -8,6 +8,7 @@ Every RPC envelope contains `success`, `data`, `error`, `errorCode`, and `server
 |---|---|---|
 | login.begin | invite, proof (SHA-256 of browser verifier) | Google consent URL |
 | login.finish | ticket, verifier | Session token |
+| login.exchange | code, state, verifier | Short-lived return ticket for the Pages callback flow |
 | registration.status | — | Public boolean indicating whether a verified account can register without an invitation |
 | session / me | — | Current user's public profile |
 | logout | — | Revokes current session |

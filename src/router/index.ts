@@ -7,6 +7,18 @@ import {
 
 export const navigationPending = ref(false);
 
+const returnUrl = new URL(window.location.href);
+const state = returnUrl.searchParams.get("state");
+const code = returnUrl.searchParams.get("code");
+export const googleOAuthReturn =
+	state && (code || returnUrl.searchParams.has("error")) ? { code, state } : null;
+if (googleOAuthReturn) {
+	for (const name of ["code", "state", "scope", "authuser", "prompt", "error", "error_description", "error_uri"]) {
+		returnUrl.searchParams.delete(name);
+	}
+	window.history.replaceState(window.history.state, "", returnUrl);
+}
+
 export const router = createRouter({
 	history: createWebHashHistory(),
 	scrollBehavior: () => ({ top: 0 }),
