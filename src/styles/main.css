@@ -1361,6 +1361,14 @@ input[type="checkbox"] {
 .login-card button {
 	width: 100%;
 }
+.login-card .update-notice {
+	margin: 12px 0 0;
+	text-align: start;
+}
+.login-card .update-notice .button {
+	width: auto;
+	flex: none;
+}
 .login-note {
 	display: flex;
 	justify-content: center;

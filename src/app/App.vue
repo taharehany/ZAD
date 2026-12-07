@@ -69,7 +69,7 @@ onUnmounted(() => {
       <LoadingState v-else :label="finishingLogin ? 'جارٍ إكمال تسجيل الدخول…' : 'جارٍ تحميل زَاد…'" :rows="3" />
     </section>
   </main>
-  <LoginPage v-else-if="!store.user && !adapter.demo" :error="loginError" />
+  <LoginPage v-else-if="!store.user && !adapter.demo" :error="loginError" :update="update" />
   <AppShell v-else>
     <LoadingState v-if="navigationPending || (store.loading && route.name !== 'journey')" class="workspace-loading shell-loading"
       :label="navigationPending ? 'جارٍ فتح الصفحة…' : 'جارٍ تحديث بيانات الرحلة…'" />

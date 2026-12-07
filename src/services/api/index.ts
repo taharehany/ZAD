@@ -1,106 +1,183 @@
-import { ApiError, type Adapter } from '../storage/adapter'
-import { demoAdapter } from '../storage/demo'
-import { appsScriptEndpoint, Bridge, type Envelope } from './bridge'
+import { ApiError, type Adapter } from "../storage/adapter";
+import { demoAdapter } from "../storage/demo";
+import { appsScriptEndpoint, Bridge, type Envelope } from "./bridge";
 
-const endpoint = import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined
-const demo = import.meta.env.VITE_MODE === 'demo' || (import.meta.env.DEV && import.meta.env.VITE_MODE !== 'production' && !endpoint)
-const bridge = new Bridge(endpoint ?? 'https://invalid.invalid')
-const tokenKey = 'zad-session'
-const verifierKey = 'zad-oauth-verifier'
-const transportKey = 'zad-session-transport'
+const endpoint = import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined;
+const demo =
+	import.meta.env.VITE_MODE === "demo" ||
+	(import.meta.env.DEV &&
+		import.meta.env.VITE_MODE !== "production" &&
+		!endpoint);
+const bridge = new Bridge(endpoint ?? "https://invalid.invalid");
+const tokenKey = "zad-session";
+const verifierKey = "zad-oauth-verifier";
+const transportKey = "zad-session-transport";
 
-async function directCall<T>(operation: string, payload: unknown, token: string | null = null): Promise<T> {
-  const url = appsScriptEndpoint(endpoint ?? 'https://invalid.invalid')
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 15000)
-  let envelope: Envelope<T>
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      credentials: 'omit',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({ operation, payload, token }),
-      signal: controller.signal,
-    })
-    if (!response.ok) throw new Error('Apps Script returned HTTP ' + response.status)
-    envelope = await response.json() as Envelope<T>
-  } catch {
-    throw new ApiError('NETWORK', 'تعذّر الاتصال بخدمة زَاد.')
-  } finally { clearTimeout(timeout) }
-  if (!envelope?.success) throw new ApiError(envelope?.errorCode ?? 'NETWORK', envelope?.error ?? 'تعذّر الاتصال بخدمة زَاد.')
-  return envelope.data
+async function directCall<T>(
+	operation: string,
+	payload: unknown,
+	token: string | null = null,
+): Promise<T> {
+	const url = appsScriptEndpoint(endpoint ?? "https://invalid.invalid");
+	const controller = new AbortController();
+	const timeout = setTimeout(() => controller.abort(), 15000);
+	let envelope: Envelope<T>;
+	try {
+		const response = await fetch(url, {
+			method: "POST",
+			credentials: "omit",
+			headers: { "Content-Type": "text/plain;charset=UTF-8" },
+			body: JSON.stringify({ operation, payload, token }),
+			signal: controller.signal,
+		});
+		if (!response.ok)
+			throw new Error("Apps Script returned HTTP " + response.status);
+		envelope = (await response.json()) as Envelope<T>;
+	} catch {
+		throw new ApiError("NETWORK", "تعذّر الاتصال بخدمة زَاد.");
+	} finally {
+		clearTimeout(timeout);
+	}
+	if (!envelope?.success)
+		throw new ApiError(
+			envelope?.errorCode ?? "NETWORK",
+			envelope?.error ?? "تعذّر الاتصال بخدمة زَاد.",
+		);
+	return envelope.data;
 }
 
 function call<T>(operation: string, payload: unknown = {}) {
-  const token = sessionStorage.getItem(tokenKey)
-  if (sessionStorage.getItem(transportKey) === 'direct') return directCall<T>(operation, payload, token)
-  return bridge.call<T>(operation, payload, token)
+	const token = sessionStorage.getItem(tokenKey);
+	if (sessionStorage.getItem(transportKey) === "direct")
+		return directCall<T>(operation, payload, token);
+	return bridge.call<T>(operation, payload, token);
 }
 
 async function anonymousCall<T>(operation: string, payload: unknown = {}) {
-  try { return await directCall<T>(operation, payload) }
-  catch (error) {
-    if (!(error instanceof ApiError) || error.code !== 'NETWORK') throw error
-    return bridge.call<T>(operation, payload, null)
-  }
+	try {
+		return await directCall<T>(operation, payload);
+	} catch (error) {
+		if (!(error instanceof ApiError) || error.code !== "NETWORK") throw error;
+		return bridge.call<T>(operation, payload, null);
+	}
 }
 
-async function redeemTicket(ticket: string, verifier: string | null, direct: boolean) {
-  const redeem = () => direct
-    ? directCall<{ token: string }>('login.finish', { ticket, verifier })
-    : bridge.call<{ token: string }>('login.finish', { ticket, verifier }, null)
-  let result
-  try { result = await redeem() }
-  catch (error) {
-    if (!(error instanceof ApiError) || !['NETWORK', 'BUSY'].includes(error.code)) throw error
-    result = await redeem()
-  }
-  if (direct) sessionStorage.setItem(transportKey, 'direct')
-  else sessionStorage.removeItem(transportKey)
-  sessionStorage.setItem(tokenKey, result.token)
+async function redeemTicket(
+	ticket: string,
+	verifier: string | null,
+	allowBridge: boolean,
+) {
+	let direct = true;
+	const redeem = async () => {
+		if (direct) {
+			try {
+				return await directCall<{ token: string }>("login.finish", {
+					ticket,
+					verifier,
+				});
+			} catch (error) {
+				if (
+					!allowBridge ||
+					!(error instanceof ApiError) ||
+					error.code !== "NETWORK"
+				)
+					throw error;
+				// Ticket redemption returns the same session on an identical retry.
+				direct = false;
+			}
+		}
+		return bridge.call<{ token: string }>(
+			"login.finish",
+			{ ticket, verifier },
+			null,
+		);
+	};
+	let result;
+	try {
+		result = await redeem();
+	} catch (error) {
+		if (
+			!(error instanceof ApiError) ||
+			!["NETWORK", "BUSY"].includes(error.code)
+		)
+			throw error;
+		result = await redeem();
+	}
+	if (direct) sessionStorage.setItem(transportKey, "direct");
+	else sessionStorage.removeItem(transportKey);
+	sessionStorage.setItem(tokenKey, result.token);
 }
 
 export async function finishGoogleLogin(code: string | null, state: string) {
-  const verifier = sessionStorage.getItem(verifierKey)
-  try {
-    if (!code || !verifier) throw new ApiError('AUTH', 'أعد المحاولة في علامة التبويب التي بدأت منها.')
-    const { ticket } = await directCall<{ ticket: string }>('login.exchange', { code, state, verifier })
-    await redeemTicket(ticket, verifier, true)
-  } finally { sessionStorage.removeItem(verifierKey) }
+	const verifier = sessionStorage.getItem(verifierKey);
+	try {
+		if (!code || !verifier)
+			throw new ApiError(
+				"AUTH",
+				"أعد المحاولة في علامة التبويب التي بدأت منها.",
+			);
+		const { ticket } = await directCall<{ ticket: string }>(
+			"login.exchange",
+			{ code, state, verifier },
+		);
+		await redeemTicket(ticket, verifier, false);
+	} finally {
+		sessionStorage.removeItem(verifierKey);
+	}
 }
 
 const production: Adapter = {
-  demo: false,
-  workspace: challengeId => call('workspace', challengeId ? { challengeId } : {}),
-  saveProgress: change => call('progress.upsert', change),
-  saveReflection: change => call('reflection.upsert', change),
-  updateProfile: profile => call('profile.update', profile),
-  admin: () => call('admin.list'),
-  administer: action => call('admin.mutate', action),
-  aggregate: challengeId => call('aggregate', { challengeId }),
-  registrationOpen: () => anonymousCall<boolean>('registration.status'),
-  async beginLogin(invite) {
-    const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('')
-    sessionStorage.setItem(verifierKey, verifier)
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-    const proof = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
-    const result = await anonymousCall<{ url: string }>('login.begin', { invite, proof })
-    location.assign(result.url)
-  },
-  async finishLogin(ticket) {
-    const verifier = sessionStorage.getItem(verifierKey)
-    try { await redeemTicket(ticket, verifier, false) }
-    finally { sessionStorage.removeItem(verifierKey) }
-  },
-  async logout() {
-    try { if (sessionStorage.getItem(tokenKey)) await call('logout') }
-    finally { clearSession(); sessionStorage.removeItem(verifierKey) }
-  },
-}
+	demo: false,
+	workspace: (challengeId) =>
+		call("workspace", challengeId ? { challengeId } : {}),
+	saveProgress: (change) => call("progress.upsert", change),
+	saveReflection: (change) => call("reflection.upsert", change),
+	updateProfile: (profile) => call("profile.update", profile),
+	admin: () => call("admin.list"),
+	administer: (action) => call("admin.mutate", action),
+	aggregate: (challengeId) => call("aggregate", { challengeId }),
+	registrationOpen: () => anonymousCall<boolean>("registration.status"),
+	async beginLogin(invite) {
+		const verifier = Array.from(
+			crypto.getRandomValues(new Uint8Array(32)),
+			(value) => value.toString(16).padStart(2, "0"),
+		).join("");
+		sessionStorage.setItem(verifierKey, verifier);
+		const digest = await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(verifier),
+		);
+		const proof = Array.from(new Uint8Array(digest), (value) =>
+			value.toString(16).padStart(2, "0"),
+		).join("");
+		const result = await anonymousCall<{ url: string }>("login.begin", {
+			invite,
+			proof,
+		});
+		location.assign(result.url);
+	},
+	async finishLogin(ticket) {
+		const verifier = sessionStorage.getItem(verifierKey);
+		try {
+			await redeemTicket(ticket, verifier, true);
+		} finally {
+			sessionStorage.removeItem(verifierKey);
+		}
+	},
+	async logout() {
+		try {
+			if (sessionStorage.getItem(tokenKey)) await call("logout");
+		} finally {
+			clearSession();
+			sessionStorage.removeItem(verifierKey);
+		}
+	},
+};
 
-export const adapter = demo ? demoAdapter : production
-export const hasSession = () => demo || Boolean(sessionStorage.getItem(tokenKey))
+export const adapter = demo ? demoAdapter : production;
+export const hasSession = () =>
+	demo || Boolean(sessionStorage.getItem(tokenKey));
 export function clearSession() {
-  sessionStorage.removeItem(tokenKey)
-  sessionStorage.removeItem(transportKey)
+	sessionStorage.removeItem(tokenKey);
+	sessionStorage.removeItem(transportKey);
 }

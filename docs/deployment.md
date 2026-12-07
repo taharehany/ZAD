@@ -40,6 +40,12 @@ If the failure happens after selecting a Google account, ZAD can return the brow
 2. Under **Settings → Secrets and variables → Actions → Variables**, create repository variable `VITE_APPS_SCRIPT_URL` with the Apps Script /exec URL. Set `FRONTEND_URL` above to the final Pages URL.
 3. Push to `master` or run the workflow manually there. The build uses a relative base path and hash routing for repository Pages paths. The same build can run at a root domain if the configured frontend URL is updated to match.
 
+### Replace the Apps Script deployment URL
+
+1. Add the new `/exec` URL under **Authorized redirect URIs** for the existing Google OAuth web client. Keep the Pages redirect and the previous `/exec` entry during the transition.
+2. Set `WEB_APP_URL` in Apps Script **Project Settings → Script Properties** to the new URL. Keep `FRONTEND_URL` pointed at the Pages site.
+3. Set the repository variable `VITE_APPS_SCRIPT_URL` to the same new URL and run the Pages workflow on `master`. The frontend reads this value at build time. If you use a local production environment file, update its endpoint as well.
+
 ## Live smoke test
 
 Run these checks from the deployed Pages URL, using browser profiles for two accounts.

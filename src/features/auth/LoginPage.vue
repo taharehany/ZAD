@@ -4,7 +4,7 @@ import { LoaderCircle, LockKeyhole } from "lucide-vue-next";
 import { adapter } from "../../services/api";
 import BrandMark from "../../components/ui/BrandMark.vue";
 
-defineProps<{ error?: string }>();
+defineProps<{ error?: string; update?: () => void }>();
 const invite = ref("");
 const waiting = ref(false);
 const loginError = ref("");
@@ -37,6 +37,12 @@ async function login() {
 			<BrandMark />
 			<h1>زَاد</h1>
 			<p class="muted">مساحتك الخاصة لمتابعة وردك، يومًا بعد يوم.</p>
+			<div v-if="update" class="notice update-notice" role="status">
+				يتوفر تحديث لزَاد.
+				<button class="button small" type="button" @click="update()">
+					تحديث
+				</button>
+			</div>
 			<form class="form-stack" @submit.prevent="login">
 				<!-- <label
 					>رمز الدعوة
