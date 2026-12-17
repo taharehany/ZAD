@@ -121,7 +121,7 @@ function personalStats_(days, today) {
   }
   return {
     daily, streak, longest, elapsedRate: earned / (eligible.length || 1),
-    fullRate: earned / (days.length - daily.length + eligible.length || 1),
+    fullRate: earned / (days.filter(day => day.date > today && day.activities.length).length + eligible.length || 1),
     completed: eligible.filter(day => day.completion === 1).length,
     partial: eligible.filter(day => day.completion > 0 && day.completion < 1).length,
     missed: eligible.filter(day => day.completion === 0 && day.date < today).length,
@@ -169,21 +169,24 @@ function aggregate_(store, challenge, user, templates, progress, today) {
   });
 }
 
-function workspace_(store, user, requestedId, now) {
+function workspace_(store, user, requestedId, now, compact = false, selectionOnly = false) {
   const membershipIds = new Set(store.all('ChallengeParticipants').filter(
     row => row.userId === user.id && row.status === 'active',
   ).map(row => row.challengeId));
   const challenges = store.all('Challenges').filter(row => membershipIds.has(row.id)).map(row => currentChallenge_(row, now));
   const challenge = challenges.find(row => row.id === requestedId) || challenges.find(row => row.status === 'active') ||
     challenges.find(row => row.status === 'upcoming') || challenges[challenges.length - 1] || null;
+  if (selectionOnly) return { challenges, challenge, clock: challenge ? clock_(challenge, now) : null };
   if (!challenge) return { user: publicUser_(user), challenges, challenge, clock: null, days: [], participants: [] };
   const clock = clock_(challenge, now);
-  const templates = templateDays_(challenge, store.all('ActivityTemplates').filter(row => row.challengeId === challenge.id));
+  const versions = store.all('ActivityTemplates').filter(row => row.challengeId === challenge.id);
+  const templates = templateDays_(challenge, versions);
   const progress = store.all('DailyProgress').filter(row => row.challengeId === challenge.id);
   const reflections = store.all('DailyReflections').filter(row => row.challengeId === challenge.id && row.userId === user.id);
   return {
     user: publicUser_(user), challenges, challenge, clock,
-    days: personalDays_(templates, progress.filter(row => row.userId === user.id), reflections),
+    ...(compact ? { templates: versions.map(publicActivity_) } : {}),
+    days: personalDays_(compact ? templates.map(day => ({ date: day.date })) : templates, progress.filter(row => row.userId === user.id), reflections),
     participants: aggregate_(store, challenge, user, templates, progress, clock.date),
   };
 }
@@ -191,13 +194,15 @@ function workspace_(store, user, requestedId, now) {
 function upsert_(store, user, input, now, reflection = false) {
   const challengeId = string_(input.challengeId, 100, 1);
   const date = validDate_(input.date);
-  invalid_(UUID_PATTERN.test(input.requestId));
+  invalid_(typeof input.requestId === 'string' && UUID_PATTERN.test(input.requestId));
   const expected = int_(input.expectedVersion, 0, Number.MAX_SAFE_INTEGER - 1);
   const activityId = reflection ? '' : string_(input.activityId, 100, 1);
   const table = reflection ? 'DailyReflections' : 'DailyProgress';
   membership_(store, user, challengeId);
-  const previous = store.all(table).find(row => row.userId === user.id && row.challengeId === challengeId &&
+  const matches = store.all(table).filter(row => row.userId === user.id && row.challengeId === challengeId &&
     row.date === date && (reflection || row.activityId === activityId));
+  assert_(matches.length <= 1, 'DUPLICATE', 'تكرّر السجل. اطلب من المشرف مراجعة البيانات قبل الحفظ.');
+  const previous = matches[0];
   const receipts = previous?.receipts ? JSON.parse(previous.receipts) : [];
   const fingerprint = digest_('request|' + JSON.stringify([expected, input.value, input.status, input.text]));
   const replay = receipts.find(receipt => receipt.id === input.requestId);
@@ -226,5 +231,26 @@ function upsert_(store, user, input, now, reflection = false) {
   const receipt = { id: input.requestId, fingerprint, result: reflection ? { version: result.version } : result };
   row.receipts = JSON.stringify([...receipts.slice(-19), receipt]);
   store.put(table, row, previous);
+  store.writeDays.set(challengeId, date);
   return result;
+}
+
+// One script lock and one Sheets commit. Conflicts are returned only to the affected record.
+function batchProgress_(store, user, changes, now) {
+  invalid_(Array.isArray(changes) && changes.length > 0 && changes.length <= 20);
+  const seen = new Set();
+  for (const item of changes) {
+    invalid_(item && typeof item === 'object');
+    const key = JSON.stringify([string_(item.challengeId, 100, 1), validDate_(item.date), string_(item.activityId, 100, 1)]);
+    invalid_(!seen.has(key));
+    seen.add(key);
+  }
+  return changes.map(item => {
+    try {
+      return envelope_(upsert_(store, user, item, now));
+    } catch (problem) {
+      if (!['DAY_LOCKED', 'CONFLICT', 'INVALID', 'FORBIDDEN', 'NOT_FOUND', 'DUPLICATE'].includes(problem.code)) throw problem;
+      return envelope_(null, problem);
+    }
+  });
 }

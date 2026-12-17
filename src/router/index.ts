@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import LoginPage from "../features/auth/LoginPage.vue";
 import {
 	createRouter,
 	createWebHashHistory,
@@ -21,7 +22,7 @@ if (googleOAuthReturn) {
 
 export const router = createRouter({
 	history: createWebHashHistory(),
-	scrollBehavior: () => ({ top: 0 }),
+	scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
 	routes: [
 		{
 			path: "/",
@@ -62,7 +63,7 @@ export const router = createRouter({
 		{
 			path: "/auth-return",
 			name: "auth-return",
-			component: () => import("../features/auth/LoginPage.vue"),
+			component: LoginPage,
 		},
 		{ path: "/:pathMatch(.*)*", redirect: "/" },
 	],

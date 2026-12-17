@@ -1,49 +1,28 @@
 <script setup lang="ts">
-import { Chart, BarController, BarElement, CategoryScale, LineController, LineElement, LinearScale, PointElement, Tooltip } from 'chart.js'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { arNumber } from '../../utils/dates'
-import { theme } from '../../composables/theme'
 
-Chart.register(BarController, BarElement, CategoryScale, LineController, LineElement, LinearScale, PointElement, Tooltip)
-const props = defineProps<{ labels: string[]; values: number[]; title: string; type: 'line' | 'bar' }>()
-const canvas = ref<HTMLCanvasElement>()
-let chart: Chart | undefined
-const media = matchMedia('(prefers-color-scheme: dark)')
-
-function draw() {
-  if (!canvas.value) return
-  const tokens = getComputedStyle(document.documentElement)
-  const primary = tokens.getPropertyValue('--primary').trim()
-  const muted = tokens.getPropertyValue('--muted').trim()
-  const border = tokens.getPropertyValue('--border').trim()
-  chart?.destroy()
-  chart = new Chart(canvas.value, {
-    type: props.type,
-    data: { labels: props.labels, datasets: [{
-      label: props.title, data: props.values, backgroundColor: primary, borderColor: primary, borderRadius: 6,
-      pointRadius: 3, tension: 0.32,
-    }] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      animation: matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 280 },
-      plugins: { tooltip: { rtl: true, callbacks: { label: context => arNumber(context.parsed.y ?? 0) + '٪' } } },
-      scales: {
-        x: { reverse: true, grid: { display: false }, ticks: { color: muted, maxTicksLimit: 12 } },
-        y: { min: 0, max: 100, position: 'right', ticks: { callback: value => arNumber(Number(value)) + '٪', color: muted, stepSize: 25 }, grid: { color: border } },
-      },
-    },
-  })
-}
-const redraw = () => { void nextTick(draw) }
-onMounted(() => { draw(); media.addEventListener('change', redraw) })
-onBeforeUnmount(() => { chart?.destroy(); media.removeEventListener('change', redraw) })
-watch(() => [props.labels, props.values, theme.value], redraw)
+defineProps<{ labels: string[]; values: (number | null)[]; title: string }>()
+const format = (value: number | null) => value == null ? 'لا ينطبق' : arNumber(value) + '٪'
 </script>
 
 <template>
-  <div class="chart-area"><canvas ref="canvas" role="img" :aria-label="title" /></div>
-  <details class="chart-values">
-    <summary>عرض قيم الرسم</summary>
-    <ul><li v-for="(label, index) in labels" :key="index">{{ label }} · {{ arNumber(values[index]) }}٪</li></ul>
-  </details>
+  <figure class="chart" :aria-label="title">
+    <div class="chart-bars" aria-hidden="true">
+      <div v-for="(value, index) in values" :key="index" class="bar-column" :title="labels[index] + ' · ' + format(value)">
+        <strong>{{ value === null ? '–' : format(value) }}</strong>
+        <span class="bar-track"><span v-if="value" class="bar-fill" :style="{ height: value + '%' }" /></span>
+        <span>{{ labels[index] }}</span>
+      </div>
+    </div>
+    <ol class="sr-only">
+      <li v-for="(value, index) in values" :key="index">{{ labels[index] }} · {{ format(value) }}</li>
+    </ol>
+  </figure>
 </template>
+<style scoped>
+.chart-bars { display: flex; gap: 5px; margin-block: var(--md); color: var(--muted); font-size: var(--caption) }
+.bar-column { flex: 1; display: grid; grid-template-rows: auto 118px 1fr; justify-items: center; text-align: center; gap: 6px; min-width: 0 }
+.bar-column strong { color: var(--text); font-size: var(--small) }
+.bar-track { width: min(78%, 36px); display: flex; align-items: end; border-radius: 7px; background: var(--elevated); overflow: hidden }
+.bar-fill { width: 100%; border-radius: inherit; background: var(--secondary); transition: height var(--duration) var(--ease) }
+</style>

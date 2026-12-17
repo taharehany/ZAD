@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { defaultActivities } from '../src/features/challenges/defaults'
 import type { DayRecord } from '../src/types/domain'
 import { clockAt, lifecycle } from '../src/utils/dates'
-import { statistics, summarize } from '../src/utils/progress'
+import { activeActivities } from '../src/utils/activities'
+import { averageCompletion, percentage, statistics, summarize } from '../src/utils/progress'
 
 const activity = defaultActivities('journey', '2026-12-01')[0]
 const day = (date: string, value?: number, status: 'recorded' | 'na' = 'recorded'): DayRecord => ({
@@ -46,4 +47,25 @@ describe('calendar and completion', () => {
     expect(results.summaries.map(item => item.state)).toEqual(['complete', 'excused', 'complete', 'current', 'locked'])
     expect(results).toMatchObject({ completed: 2, missed: 0, streak: 2, longest: 2, elapsedRate: 2 / 3, fullRate: 2 / 4 })
   })
+})
+
+it('marks a neutral current day without including empty future days in the scheduled rate', () => {
+  const results = statistics([day('2026-12-01', 1), day('2026-12-02', 0, 'na'),
+    { date: '2026-12-03', activities: [], progress: [] }], '2026-12-02')
+  expect(results.summaries.map(item => item.state)).toEqual(['complete', 'excused', 'locked'])
+  expect(results).toMatchObject({ elapsedRate: 1, fullRate: 1, streak: 1, missed: 0 })
+})
+
+it('excludes future and inapplicable days from weekly means and distinguishes almost complete from complete', () => {
+  const results = statistics([day('2026-12-01', 1), day('2026-12-02', 0, 'na'), day('2026-12-03')], '2026-12-02')
+  expect(averageCompletion(results.summaries)).toBe(1)
+  expect(averageCompletion(results.summaries.slice(1))).toBeNull()
+  expect([0, 0.001, 0.999, 1].map(percentage)).toEqual([0, 1, 99, 100])
+})
+
+it('chooses the latest effective version independently of sheet row order', () => {
+  const current = { ...activity, version: 2, target: 2 }
+  const future = { ...activity, version: 3, active: false, effectiveDate: '2026-12-05' }
+  expect(activeActivities([future, current, activity], '2026-12-04')).toEqual([current])
+  expect(activeActivities([activity, future, current], '2026-12-05')).toEqual([])
 })

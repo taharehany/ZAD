@@ -1,19 +1,25 @@
 export async function registerUpdates(notify: (apply: () => void) => void) {
   if (import.meta.env.DEV || !('serviceWorker' in navigator)) return
+  const listeners = new AbortController()
+  const { signal } = listeners
   try {
     const root = new URL('./', location.href)
-    const registration = await navigator.serviceWorker.register(new URL('sw.js', root))
-    const offer = () => notify(() => {
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true })
-      registration.waiting?.postMessage('ACTIVATE')
-    })
-    if (registration.waiting && navigator.serviceWorker.controller) offer()
-    registration.addEventListener('updatefound', () => {
-      registration.installing?.addEventListener('statechange', () => {
-        if (registration.waiting && navigator.serviceWorker.controller) offer()
+    const registration = await navigator.serviceWorker.register(new URL('sw.js', root), { updateViaCache: 'none' })
+    const offer = () => {
+      if (!registration.waiting || !navigator.serviceWorker.controller) return
+      notify(() => {
+        if (!registration.waiting) { location.reload(); return }
+        navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { signal, once: true })
+        registration.waiting.postMessage('ACTIVATE')
       })
-    })
-  } catch (error) {
-    console.warn('ZAD service worker registration failed', error)
+    }
+    const watchInstall = () => registration.installing?.addEventListener('statechange', offer, { signal })
+    offer()
+    watchInstall()
+    registration.addEventListener('updatefound', watchInstall, { signal })
+    return () => listeners.abort()
+  } catch {
+    listeners.abort()
+    console.warn('تعذّر تجهيز زَاد للعمل دون اتصال.')
   }
 }

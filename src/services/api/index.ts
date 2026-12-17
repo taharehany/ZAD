@@ -1,3 +1,6 @@
+import type { Progress, ProgressUpdate, Reflection } from "../../types/domain";
+import { batchProgress, type Receipt } from "../sync/batch";
+import { expandWorkspace } from "../../utils/activities";
 import { ApiError, type Adapter } from "../storage/adapter";
 import { demoAdapter } from "../storage/demo";
 import { appsScriptEndpoint, Bridge, type Envelope } from "./bridge";
@@ -26,6 +29,7 @@ async function directCall<T>(
 		const response = await fetch(url, {
 			method: "POST",
 			credentials: "omit",
+			cache: "no-store",
 			headers: { "Content-Type": "text/plain;charset=UTF-8" },
 			body: JSON.stringify({ operation, payload, token }),
 			signal: controller.signal,
@@ -126,18 +130,47 @@ export async function finishGoogleLogin(code: string | null, state: string) {
 	}
 }
 
+const sendProgress = (change: ProgressUpdate) => call<Progress>("progress.upsert", change);
+const postProgress = batchProgress(sendProgress, async changes => {
+  try {
+    return await call<Receipt[]>("progress.batch", { changes });
+  } catch (problem) {
+    if (!(problem instanceof ApiError) || problem.code !== "NOT_FOUND") throw problem;
+    // Older deployments may be serving an installed shell during a rolling update.
+    return Promise.all(changes.map(async change => {
+      try { return { success: true as const, data: await sendProgress(change) }; }
+      catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        return { success: false as const, errorCode: error.code, error: error.message };
+      }
+    }));
+  }
+});
+
 const production: Adapter = {
 	demo: false,
 	workspace: (challengeId) =>
-		call("workspace", challengeId ? { challengeId } : {}),
-	saveProgress: (change) => call("progress.upsert", change),
-	saveReflection: (change) => call("reflection.upsert", change),
+		call<Parameters<typeof expandWorkspace>[0]>("workspace", { challengeId, compact: true }).then(expandWorkspace),
+	async saveProgress(change) {
+    const saved = await postProgress(change);
+    if (saved?.challengeId !== change.challengeId || saved.date !== change.date ||
+        saved.activityId !== change.activityId || saved.version !== change.expectedVersion + 1 ||
+        saved.status !== change.status || saved.value !== (change.status === "na" ? 0 : change.value))
+      throw new ApiError("NETWORK", "تعذّر تأكيد حفظ النشاط.");
+    return saved;
+  },
+  async saveReflection(change) {
+    const saved = await call<Reflection>("reflection.upsert", change);
+    if (saved?.version !== change.expectedVersion + 1 || saved.text !== change.text)
+      throw new ApiError("NETWORK", "تعذّر تأكيد حفظ التأمّل.");
+    return saved;
+  },
 	updateProfile: (profile) => call("profile.update", profile),
 	admin: () => call("admin.list"),
 	administer: (action) => call("admin.mutate", action),
 	aggregate: (challengeId) => call("aggregate", { challengeId }),
 	registrationOpen: () => anonymousCall<boolean>("registration.status"),
-	async beginLogin(invite) {
+	async beginLogin(invite, redirect) {
 		const verifier = Array.from(
 			crypto.getRandomValues(new Uint8Array(32)),
 			(value) => value.toString(16).padStart(2, "0"),
@@ -154,7 +187,11 @@ const production: Adapter = {
 			invite,
 			proof,
 		});
-		location.assign(result.url);
+		const target = new URL(result.url);
+    if (target.origin !== "https://accounts.google.com" || target.pathname !== "/o/oauth2/v2/auth")
+      throw new ApiError("CONFIG", "رابط تسجيل الدخول غير صالح.");
+    if (redirect) redirect(target.href);
+    else location.assign(target.href);
 	},
 	async finishLogin(ticket) {
 		const verifier = sessionStorage.getItem(verifierKey);
@@ -176,7 +213,11 @@ const production: Adapter = {
 
 export const adapter = demo ? demoAdapter : production;
 export const hasSession = () =>
-	demo || Boolean(sessionStorage.getItem(tokenKey));
+	demo || sessionAvailable();
+function sessionAvailable() {
+  try { return Boolean(sessionStorage.getItem(tokenKey)); }
+  catch { return false; }
+}
 export function clearSession() {
 	sessionStorage.removeItem(tokenKey);
 	sessionStorage.removeItem(transportKey);

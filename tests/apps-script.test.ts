@@ -273,3 +273,52 @@ it('binds the Pages OAuth code exchange to the same browser and keeps the Apps S
   expect(env.rpc({ operation: 'login.finish', payload: { ticket, verifier } }).success).toBe(true)
   expect(env.rows.get('Users')?.find(person => person.authProviderId === 'test-google-member')).toMatchObject({ role: 'participant', shareProgress: false })
 })
+
+it('batches unique activities under one lock and preserves independent versions, ownership and receipts', () => {
+  env.rows.get('ActivityTemplates')!.push({ ...env.rows.get('ActivityTemplates')![0], id: 'second' })
+  const items = [{ ...update(), userId: outsider }, { ...update(), activityId: 'second' }]
+  const batch = (changes: unknown[], session = token) => env.rpc({ operation: 'progress.batch', token: session, payload: { changes } })
+  expect(batch([items[0], items[0]]).errorCode).toBe('INVALID')
+  expect(batch(items, adminToken).data).toMatchObject([{ errorCode: 'FORBIDDEN' }, { errorCode: 'FORBIDDEN' }])
+  expect(env.commits()).toBe(0)
+  const first = batch(items)
+  expect(first.data).toMatchObject([{ success: true, data: { version: 1 } }, { success: true, data: { version: 1 } }])
+  expect(env.commits()).toBe(1)
+  expect(env.rows.get('DailyProgress')?.map(row => row.userId)).toEqual([owner, owner])
+  expect(batch([update(), { ...update(), activityId: 'second', expectedVersion: 1 }]).data)
+    .toMatchObject([{ errorCode: 'CONFLICT' }, { success: true, data: { version: 2 } }])
+  env.now('2026-12-02T22:00:00Z')
+  expect(batch(items).data).toMatchObject([{ success: true, data: { version: 1 } }, { success: true, data: { version: 1 } }])
+  expect(batch([update()]).data).toMatchObject([{ errorCode: 'DAY_LOCKED' }])
+  expect(env.commits()).toBe(2)
+})
+
+it('keeps reflections and activity details out of other members’ compact workspaces and reports', () => {
+  const privateNote = 'private text should stay with its owner'
+  env.rpc({ operation: 'reflection.upsert', token: otherToken, payload: { ...update(), text: privateNote } })
+  expect(save(update(), otherToken).success).toBe(true)
+  const compact = env.rpc({ operation: 'workspace', token, payload: { compact: true, userId: outsider } })
+  expect(compact.data).toMatchObject({ templates: [{ id: 'activity' }], days: [{ progress: [] }, { progress: [] }, { progress: [] }] })
+  expect(JSON.stringify(compact.data)).not.toMatch(/"activities"|private text|authProviderId|receipts/)
+  expect(env.rpc({ operation: 'day', token, payload: { ...update(), userId: outsider } }).data).toMatchObject({ reflection: null, progress: [] })
+  expect(JSON.stringify(env.rpc({ operation: 'aggregate', token: adminToken, payload: { challengeId } }))).not.toContain(privateNote)
+  expect(JSON.stringify(env.rpc({ operation: 'admin.list', token: adminToken }))).not.toContain(privateNote)
+  expect(env.rpc({ operation: 'workspace', token: otherToken }).data).toMatchObject({ user: { id: outsider } })
+})
+
+it('refuses to overwrite duplicate rows or accept invalid counters', () => {
+  for (const value of [-1, 0.2, 1000001]) expect(save({ ...update(), value }).errorCode).toBe('INVALID')
+  expect(save(update()).success).toBe(true)
+  const rows = env.rows.get('DailyProgress')!
+  rows.push({ ...rows[0] })
+  expect(save({ ...update(), expectedVersion: 1 }).errorCode).toBe('DUPLICATE')
+  expect(env.commits()).toBe(1)
+})
+
+it('a stale profile save cannot silently re-enable sharing after an opt-out', () => {
+  const profile = (shareProgress: boolean) => env.rpc({ operation: 'profile.update', token: otherToken,
+    payload: { displayName: 'رفيق', shareProgress, expectedShareProgress: true } })
+  expect(profile(false).success).toBe(true)
+  expect(profile(true).errorCode).toBe('CONFLICT')
+  expect(env.rpc({ operation: 'aggregate', token, payload: { challengeId } }).data).toEqual([])
+})

@@ -4,7 +4,7 @@ Arabic-first worship and good-deeds tracking for private groups. Participants ke
 
 ## Run locally
 
-Requires Node.js 24 and pnpm 11.15.1.
+Use Node.js 22.17 or Node.js 24 (CI) and pnpm 11.15.1.
 
 ```sh
 pnpm install --frozen-lockfile

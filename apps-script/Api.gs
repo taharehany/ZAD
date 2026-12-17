@@ -2,6 +2,7 @@ const MUTATIONS = new Set([
 	"login.finish",
 	"logout",
 	"progress.upsert",
+	"progress.batch",
 	"reflection.upsert",
 	"profile.update",
 	"admin.mutate",
@@ -48,7 +49,7 @@ function rpc(request) {
 		}
 		const execute = () => {
 			const now = Date.now();
-			const store = new SheetStore(config.SPREADSHEET_ID);
+			const store = new SheetStore(config.SPREADSHEET_ID, !MUTATIONS.has(operation));
 			const result = dispatch_(
 				store,
 				operation,
@@ -57,13 +58,11 @@ function rpc(request) {
 				config,
 				now,
 			);
-			if (
-				store.changes.length &&
-				(operation === "progress.upsert" ||
-					operation === "reflection.upsert")
-			) {
+			// Revalidate each staged day immediately before commit. Replayed receipts stage no writes.
+			if (store.writeDays.size) {
 				const user = authenticate_(store, request.token, Date.now()).user;
-				editable_(store, user, input.challengeId, input.date, Date.now());
+				for (const [id, date] of store.writeDays)
+					editable_(store, user, id, date, Date.now());
 			}
 			store.commit();
 			return result;
@@ -92,14 +91,9 @@ function dispatch_(store, operation, input, token, config, now) {
 		case "me":
 			return publicUser_(user);
 		case "workspace":
-			return workspace_(store, user, input.challengeId, now);
+			return workspace_(store, user, input.challengeId, now, input.compact === true);
 		case "challenge.active": {
-			const workspace = workspace_(store, user, input.challengeId, now);
-			return {
-				challenge: workspace.challenge,
-				clock: workspace.clock,
-				challenges: workspace.challenges,
-			};
+			return workspace_(store, user, input.challengeId, now, false, true);
 		}
 		case "day": {
 			const challenge = challenge_(store, input.challengeId);
@@ -123,11 +117,16 @@ function dispatch_(store, operation, input, token, config, now) {
 			membership_(store, user, challenge.id);
 			return clock_(challenge, now);
 		}
+		case "progress.batch":
+			return batchProgress_(store, user, input.changes, now);
 		case "progress.upsert":
 			return upsert_(store, user, input, now);
 		case "reflection.upsert":
 			return upsert_(store, user, input, now, true);
 		case "profile.update": {
+			if (input.expectedShareProgress !== undefined)
+				assert_(bool_(input.expectedShareProgress) === user.shareProgress, "CONFLICT",
+					"تغيّر إعداد المشاركة في جلسة أخرى. راجع اختيارك قبل الحفظ.");
 			const row = {
 				...user,
 				displayName: string_(input.displayName, 70, 2),
@@ -206,6 +205,7 @@ function doGet(event) {
 
 function doPost(event) {
 	try {
+		invalid_(typeof event.postData?.contents === "string" && event.postData.contents.length < 14000);
 		return json_(rpc(JSON.parse(event.postData.contents)));
 	} catch (_) {
 		return json_(

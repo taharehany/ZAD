@@ -48,14 +48,16 @@ If the failure happens after selecting a Google account, ZAD can return the brow
 
 ## Live smoke test
 
-Run these checks from the deployed Pages URL, using browser profiles for two accounts.
+Deploy the updated Apps Script files together before publishing the frontend. Run these checks from the deployed Pages URL using browser profiles for two accounts.
 
 1. Confirm the sign-in button opens Google and the return page brings you back to the same tab. Sign in with the bootstrap admin, create a challenge that starts today, and confirm that the current challenge and its timezone appear.
 2. Register a participant via the invitation. Verify they can record a current-day activity and reflection, reload, and see the saved data. Confirm a past day is read-only and a future day is locked.
 3. Confirm the initial participant profile shares nothing. Enable sharing and verify the other profile sees only the aggregate. Disable sharing and verify the card disappears on refresh.
 4. Confirm a mobile browser can load the shell from its installed icon, and check browser developer tools for the service worker and cached static assets. Recheck sign-in with third-party cookies disabled on the browsers the group will use.
+5. Confirm `workspace` returns the compact payload and a batch of two different activities commits once. Repeat an identical request to verify idempotency. In two tabs, edit one reflection and review the conflict. Confirm an opt-out cannot be reversed by saving an old profile.
+6. Test session recovery with a pending draft, both callback routes, and popup restrictions. Verify connection loss around local midnight and deployment of a second shell while a save is pending.
 
-The transport uses an Apps Script HTML Service iframe and explicit `postMessage` origins. The iframe invokes `google.script.run` on the deployed script. The browser therefore does not depend on Apps Script ContentService CORS headers. See Google's documentation on [HTML Service restrictions](https://developers.google.com/apps-script/guides/html/restrictions), [HTML Service RPC](https://developers.google.com/apps-script/guides/html/reference/run), and [OAuth for web servers](https://developers.google.com/identity/protocols/oauth2/web-server).
+Direct sessions use a text/plain POST and follow ContentService redirects. Verify CORS on the deployed origin, especially for the Pages OAuth callback. The Apps Script callback can also use an HTML Service iframe with explicit `postMessage` origins and `google.script.run`. See Google's documentation on [HTML Service restrictions](https://developers.google.com/apps-script/guides/html/restrictions), [HTML Service RPC](https://developers.google.com/apps-script/guides/html/reference/run), and [OAuth for web servers](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 ## Production verification checklist
 

@@ -1,22 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { Download, Plus, ShieldCheck } from "lucide-vue-next";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { Plus, ShieldCheck } from "lucide-vue-next";
 import LoadingState from "../../components/ui/LoadingState.vue";
 import { adapter } from "../../services/api";
 import { useWorkspace } from "../../stores/workspace";
 import { addDays, arNumber, dateKey } from "../../utils/dates";
-import { percentage } from "../../utils/progress";
+import SharedReport from "./SharedReport.vue";
 import type {
 	Activity,
 	ActivityType,
 	AdminAction,
 	AdminData,
 	Challenge,
-	Participant,
 } from "../../types/domain";
 
 const store = useWorkspace();
 const data = ref<AdminData>();
+const editor = ref<HTMLElement>();
+function focusEditor() {
+  void nextTick(() => {
+    editor.value?.scrollIntoView({ block: "start" });
+    editor.value?.querySelector("input")?.focus({ preventScroll: true });
+  });
+}
 const selected = ref("");
 const panel = ref<
 	"challenges" | "activities" | "members" | "invitations" | "reports"
@@ -46,6 +52,7 @@ const freshChallenge = () => ({
 });
 const form = ref(freshChallenge());
 const seed = ref(true);
+const scheduleLocked = computed(() => Boolean(form.value.id && data.value?.challenges.find(item => item.id === form.value.id)?.status !== "upcoming"));
 const freshActivity = () => ({
 	id: "",
 	challengeId: selected.value,
@@ -63,12 +70,9 @@ const invite = ref({
 	maxUses: 1,
 });
 const code = ref("");
-const aggregate = ref<Participant[]>([]);
+
 const loading = ref(false);
 const loadError = ref("");
-const reportLoading = ref(false);
-const reportError = ref("");
-const reportVersion = ref(0);
 const error = ref("");
 const message = ref("");
 const pendingAction = ref<AdminAction["kind"]>();
@@ -98,6 +102,7 @@ const member = (userId: string) =>
 			row.status === "active",
 	) ?? false;
 const showError = (problem: unknown) => {
+  if (store.handleAuth(problem)) return;
 	error.value =
 		problem instanceof Error ? problem.message : "تعذّر تنفيذ الطلب.";
 };
@@ -108,8 +113,10 @@ async function load() {
 	loadError.value = "";
 	try {
 		data.value = await adapter.admin();
+    if (!selected.value && data.value.challenges.some(item => item.id === store.challenge?.id)) selected.value = store.challenge?.id ?? "";
 		if (!selected.value) selected.value = data.value.challenges[0]?.id ?? "";
 	} catch (problem) {
+		if (store.handleAuth(problem)) return;
 		loadError.value =
 			problem instanceof Error
 				? problem.message
@@ -123,36 +130,17 @@ watch(selected, () => {
 	activity.value = freshActivity();
 	code.value = "";
 });
-watch([selected, panel, reportVersion], async ([id, tab], _, onCleanup) => {
-	aggregate.value = [];
-	reportError.value = "";
-	reportLoading.value = Boolean(id && tab === "reports");
-	if (!reportLoading.value) return;
-	let current = true;
-	onCleanup(() => {
-		current = false;
-	});
-	try {
-		const rows = await adapter.aggregate(id);
-		if (current) aggregate.value = rows;
-	} catch (problem) {
-		if (current)
-			reportError.value =
-				problem instanceof Error
-					? problem.message
-					: "تعذّر تحميل التقارير.";
-	} finally {
-		if (current) reportLoading.value = false;
-	}
-});
-
 async function mutate(action: AdminAction) {
 	if (busy.value || loading.value) return false;
+  if (action.kind === "user" && !action.active && !window.confirm("هل تريد تعطيل الحساب وإنهاء جلساته؟")) return false;
+  if (action.kind === "membership" && !action.active && !window.confirm("هل تريد إلغاء عضوية هذا المشارك في الرحلة؟")) return false;
+  if (action.kind === "revoke" && !window.confirm("هل تريد إلغاء الدعوة؟ لن يعود الرمز صالحًا.")) return false;
 	pendingAction.value = action.kind;
 	error.value = message.value = "";
 	try {
 		const result = await adapter.administer(action);
 		code.value = result.code ?? "";
+    if (action.kind === "challenge" && !action.challenge.id) form.value = freshChallenge();
 		await load();
 		await store.load();
 		message.value = "تم حفظ التغيير.";
@@ -167,9 +155,11 @@ async function mutate(action: AdminAction) {
 function editChallenge(item: Challenge) {
 	form.value = { ...item };
 	selected.value = item.id;
+  focusEditor();
 }
 function editActivity(item: Activity) {
 	activity.value = { ...item };
+  focusEditor();
 }
 async function saveActivity() {
 	if (
@@ -180,43 +170,10 @@ async function saveActivity() {
 	)
 		activity.value = freshActivity();
 }
-function csvCell(value: string | number) {
-	const text = String(value);
-	const safe =
-		/^[\s\uFEFF]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)
-			? "'" + text
-			: text;
-	return '"' + safe.replaceAll('"', '""') + '"';
-}
-function exportCsv() {
-	const rows = [
-		["المشارك", "الإنجاز ٪", "التتابع", "أيام مكتملة"],
-		...aggregate.value.map((item) => [
-			item.displayName,
-			percentage(item.completion),
-			item.streak,
-			item.completedDays,
-		]),
-	];
-	const url = URL.createObjectURL(
-		new Blob(
-			[
-				"\uFEFF" +
-					rows.map((row) => row.map(csvCell).join(",")).join("\r\n"),
-			],
-			{ type: "text/csv;charset=utf-8" },
-		),
-	);
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = "zad-aggregate.csv";
-	link.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 </script>
 
 <template>
-	<div v-if="store.user?.role === 'admin'">
+	<div v-if="store.user?.role === 'admin'" class="admin-page">
 		<div class="page-intro">
 			<span class="eyebrow"><ShieldCheck :size="16" /> صلاحيات المشرف</span>
 			<h1>إدارة الرحلة</h1>
@@ -278,10 +235,10 @@ function exportCsv() {
 				</select></label
 			>
 
-			<div v-if="panel === 'challenges'" class="two-columns">
+			<div v-if="panel === 'challenges'" class="two-columns admin-columns">
 				<section class="card settings-card">
 					<h2>التحديات</h2>
-					<button class="button small" @click="form = freshChallenge()">
+					<button class="button small" @click="form = freshChallenge(); focusEditor()">
 						<Plus :size="17" /> تحدٍّ جديد
 					</button>
 					<div
@@ -295,9 +252,9 @@ function exportCsv() {
 						</button>
 					</div>
 				</section>
-				<section class="card settings-card">
+				<section ref="editor" class="card settings-card admin-editor">
 					<h2>{{ form.id ? "تعديل التحدي" : "إنشاء تحدٍّ" }}</h2>
-					<form
+					<form :inert="busy"
 						class="form-stack"
 						@submit.prevent="
 							mutate({
@@ -309,7 +266,7 @@ function exportCsv() {
 					>
 						<label
 							>اسم التحدي<input
-								v-model.trim="form.name"
+								v-model.trim="form.name" minlength="2"
 								required
 								maxlength="100"
 						/></label>
@@ -323,12 +280,12 @@ function exportCsv() {
 						<div class="form-columns">
 							<label
 								>تاريخ الانطلاق<input
-									v-model="form.startDate"
+									v-model="form.startDate" :disabled="scheduleLocked"
 									required
 									type="date" /></label
 							><label
 								>المدة بالأيام<input
-									v-model.number="form.duration"
+									v-model.number="form.duration" :disabled="scheduleLocked"
 									required
 									type="number"
 									min="1"
@@ -337,12 +294,13 @@ function exportCsv() {
 						</div>
 						<label
 							>المنطقة الزمنية<input
-								v-model.trim="form.timezone"
+								v-model.trim="form.timezone" :disabled="scheduleLocked"
 								required
 								dir="ltr"
 								placeholder="Africa/Cairo"
 						/></label>
-						<label v-if="!form.id" class="toggle-row"
+						<p v-if="scheduleLocked" class="muted">لا يمكن تغيير موعد الرحلة أو مدتها أو توقيتها بعد انطلاقها.</p>
+          <label v-if="!form.id" class="toggle-row"
 							><input v-model="seed" type="checkbox" /> إضافة الأنشطة
 							الافتراضية</label
 						><button class="button primary" :disabled="busy">
@@ -354,11 +312,12 @@ function exportCsv() {
 
 			<div
 				v-else-if="panel === 'activities' && selected"
-				class="two-columns"
+				class="two-columns admin-columns"
 			>
 				<section class="card settings-card">
 					<h2>قوالب الأنشطة</h2>
-					<button class="button small" @click="activity = freshActivity()">
+          <p v-if="!activities.length" class="muted">أضف أول نشاط لهذه الرحلة.</p>
+					<button class="button small" @click="activity = freshActivity(); focusEditor()">
 						<Plus :size="17" /> نشاط جديد
 					</button>
 					<div v-for="item in activities" :key="item.id" class="admin-row">
@@ -377,10 +336,10 @@ function exportCsv() {
 						</button>
 					</div>
 				</section>
-				<section class="card settings-card">
+				<section ref="editor" class="card settings-card admin-editor">
 					<h2>{{ activity.id ? "تعديل النشاط" : "إضافة نشاط" }}</h2>
 					<p class="muted">تبدأ التعديلات غدًا إذا كانت الرحلة قد بدأت.</p>
-					<form class="form-stack" @submit.prevent="saveActivity">
+					<form :inert="busy" class="form-stack" @submit.prevent="saveActivity">
 						<label
 							>العنوان<input
 								v-model.trim="activity.title"
@@ -493,7 +452,7 @@ function exportCsv() {
 			>
 				<section class="card settings-card">
 					<h2>إنشاء دعوة</h2>
-					<form
+					<form :inert="busy"
 						class="form-stack"
 						@submit.prevent="
 							mutate({
@@ -533,6 +492,7 @@ function exportCsv() {
 				</section>
 				<section class="card settings-card">
 					<h2>الدعوات الصادرة</h2>
+          <p v-if="!data.invitations.some(item => item.challengeId === selected)" class="muted">لم تُنشئ دعوات لهذه الرحلة بعد.</p>
 					<div
 						v-for="item in data?.invitations.filter(
 							(row) => row.challengeId === selected,
@@ -568,40 +528,16 @@ function exportCsv() {
 				</section>
 			</div>
 
-			<section
-				v-else-if="panel === 'reports' && selected"
-				class="card settings-card"
-			>
-				<h2>الملخصات المشتركة</h2>
-				<p class="muted">يشمل التقرير الرفقاء الذين فعّلوا المشاركة.</p>
-				<LoadingState
-					v-if="reportLoading"
-					class="report-loading"
-					label="جارٍ تحميل التقارير…"
-					:rows="2"
-				/>
-				<div v-else-if="reportError" class="notice error" role="alert">
-					{{ reportError }}
-					<button class="button small" @click="reportVersion++">
-						إعادة المحاولة
-					</button>
-				</div>
-				<p v-else-if="!aggregate.length" class="muted">
-					لا توجد ملخصات متاحة للمشاركة.
-				</p>
-				<template v-else>
-					<button class="button" @click="exportCsv">
-						<Download :size="17" /> تصدير CSV
-					</button>
-					<div v-for="item in aggregate" :key="item.id" class="admin-row">
-						<strong>{{ item.displayName }}</strong
-						><span
-							>{{ arNumber(percentage(item.completion)) }}٪ ·
-							{{ arNumber(item.completedDays) }} أيام مكتملة</span
-						>
-					</div>
-				</template>
-			</section>
+			<SharedReport v-else-if="panel === 'reports' && selected" :id="selected" />
+      <p v-else class="card empty">أنشئ تحديًا أولًا لتتمكّن من إدارة هذا القسم.</p>
 		</template>
 	</div>
 </template>
+
+<style scoped>
+.admin-page { padding-block-end: 12px }
+.admin-editor { scroll-margin-block-start: 14px }
+@media (max-width: 710px) {
+  .admin-editor { grid-row: 1 }
+}
+</style>

@@ -40,6 +40,15 @@ export function clockAt(now: number, timezone: string) {
   return { date, closesAt: new Date(right).toISOString(), serverTime: new Date(now).toISOString() }
 }
 
-export const arNumber = (value: number) => new Intl.NumberFormat('ar-EG').format(value)
-export const arDate = (key: string, options: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) =>
-  new Intl.DateTimeFormat('ar-EG', { ...options, timeZone: 'UTC' }).format(new Date(key + 'T12:00:00Z'))
+const numbers = new Intl.NumberFormat('ar-EG')
+const arabicDates = new Map<string, Intl.DateTimeFormat>()
+export const arNumber = (value: number) => numbers.format(value)
+export function arDate(key: string, options: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) {
+  const id = JSON.stringify(options)
+  let format = arabicDates.get(id)
+  if (!format) {
+    format = new Intl.DateTimeFormat('ar-EG', { ...options, timeZone: 'UTC' })
+    arabicDates.set(id, format)
+  }
+  return format.format(new Date(key + 'T12:00:00Z'))
+}

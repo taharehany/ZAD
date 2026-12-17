@@ -40,12 +40,14 @@ function initializeSpreadsheet_() {
 }
 
 class SheetStore {
-  constructor(spreadsheetId) {
+  constructor(spreadsheetId, readOnly = false) {
+    this.readOnly = readOnly;
     this.id = spreadsheetId;
     this.book = SpreadsheetApp.openById(spreadsheetId);
     this.tables = {};
     this.sheets = {};
     this.changes = [];
+    this.writeDays = new Map();
   }
 
   all(table) {
@@ -53,7 +55,9 @@ class SheetStore {
       const sheet = this.book.getSheetByName(table);
       assert_(sheet, 'CONFIG', 'جداول زَاد غير مهيّأة.');
       this.sheets[table] = sheet.getSheetId();
-      const columns = SCHEMA[table];
+      const schema = SCHEMA[table];
+      // Receipts are only needed for mutations and can dwarf the visible data.
+      const columns = this.readOnly && schema[schema.length - 1] === 'receipts' ? schema.slice(0, -1) : schema;
       const last = sheet.getLastRow();
       const rows = last > 1 ? sheet.getRange(2, 1, last - 1, columns.length).getValues() : [];
       this.tables[table] = rows.map((row, index) => ({
@@ -64,6 +68,7 @@ class SheetStore {
   }
 
   put(table, value, previous) {
+    invalid_(!this.readOnly);
     this.all(table);
     const rows = [{ values: SCHEMA[table].map(key => {
       const cell = value[key];

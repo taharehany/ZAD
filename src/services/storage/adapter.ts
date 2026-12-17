@@ -9,12 +9,12 @@ export interface Adapter {
   workspace(challengeId?: string): Promise<Workspace>
   saveProgress(change: ProgressUpdate): Promise<Progress>
   saveReflection(change: ReflectionUpdate): Promise<Reflection>
-  updateProfile(profile: Pick<User, 'displayName' | 'shareProgress'>): Promise<User>
+  updateProfile(profile: Pick<User, 'displayName' | 'shareProgress'> & { expectedShareProgress?: boolean }): Promise<User>
   admin(): Promise<AdminData>
   administer(action: AdminAction): Promise<{ code?: string }>
   aggregate(challengeId: string): Promise<Participant[]>
   registrationOpen(): Promise<boolean>
-  beginLogin(invite: string): Promise<void>
+  beginLogin(invite: string, redirect?: (url: string) => void): Promise<void>
   finishLogin(ticket: string): Promise<void>
   logout(): Promise<void>
 }

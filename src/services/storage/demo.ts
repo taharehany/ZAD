@@ -1,6 +1,7 @@
 import { defaultActivities } from '../../features/challenges/defaults'
-import type { Activity, AdminData, Challenge, DayRecord, Participant, Progress, Reflection, User } from '../../types/domain'
+import type { AdminData, Challenge, DayRecord, Participant, Progress, Reflection, User } from '../../types/domain'
 import { addDays, clockAt, dateKey, lifecycle } from '../../utils/dates'
+import { activeActivities } from '../../utils/activities'
 import { statistics } from '../../utils/progress'
 import { ApiError, type Adapter } from './adapter'
 
@@ -44,18 +45,12 @@ function read(): DemoData {
   return saved ? JSON.parse(saved) as DemoData : seed()
 }
 function write(data: DemoData) { localStorage.setItem(key, JSON.stringify(data)) }
-function activeActivities(data: DemoData, challengeId: string, date: string) {
-  const latest = new Map<string, Activity>()
-  for (const item of data.activities) {
-    if (item.challengeId === challengeId && item.effectiveDate <= date) latest.set(item.id, item)
-  }
-  return [...latest.values()].filter(item => item.active).sort((a, b) => a.sortOrder - b.sortOrder)
-}
 function records(data: DemoData, challenge: Challenge): DayRecord[] {
+  const templates = data.activities.filter(item => item.challengeId === challenge.id)
   return Array.from({ length: challenge.duration }, (_, offset) => {
     const date = addDays(challenge.startDate, offset)
     const id = challenge.id + date
-    return { date, activities: activeActivities(data, challenge.id, date), progress: data.days[id] ?? [], reflection: data.reflections[id] }
+    return { date, activities: activeActivities(templates, date), progress: data.days[id] ?? [], reflection: data.reflections[id] }
   })
 }
 function resolve(data: DemoData, id: string) {
@@ -65,6 +60,8 @@ function resolve(data: DemoData, id: string) {
 }
 function checkDate(data: DemoData, id: string, date: string) {
   const challenge = resolve(data, id)
+  if (!data.memberships.some(row => row.userId === currentUser.id && row.challengeId === id && row.status === 'active'))
+    throw new ApiError('FORBIDDEN', 'لم تعد عضوًا في هذه الرحلة.')
   const today = dateKey(Date.now(), challenge.timezone)
   if (today !== date || lifecycle(challenge, today) !== 'active') throw new ApiError('DAY_LOCKED', 'أُغلق هذا اليوم. تعذّر حفظ التغيير.')
 }
@@ -89,20 +86,21 @@ export const demoAdapter: Adapter = {
     const selected = resolve(data, challengeId)
     const today = dateKey(Date.now(), selected.timezone)
     const days = records(data, selected)
+    const stats = statistics(days, today)
     return data.users.filter(person => person.active && person.shareProgress && data.memberships.some(
       row => row.userId === person.id && row.challengeId === challengeId && row.status === 'active',
     )).map((person, index): Participant => {
       const mine = person.id === currentUser.id
       const sample = index % 3
-      const stats = statistics(days, today)
       const heatmap = stats.summaries.map((day, offset) => {
         if (day.state === 'locked') return -1
+        if (!day.eligible && (mine || !days[offset].activities.length)) return -2
         if (mine) return day.completion
         if (challengeId !== challenge.id) return 0
         return (offset + sample) % (4 + sample) === 0 ? 0.55 : offset === 5 ? 0 : 1
       })
       let streak = 0
-      for (const value of heatmap.filter(value => value >= 0).reverse()) {
+      for (const value of heatmap.filter((value, i) => value >= 0 && (days[i].date < today || value === 1)).reverse()) {
         if (value < 1) break
         streak++
       }
@@ -115,8 +113,10 @@ export const demoAdapter: Adapter = {
     const data = read()
     if (data.requests[change.requestId]) return data.requests[change.requestId] as Progress
     checkDate(data, change.challengeId, change.date)
-    const activity = activeActivities(data, change.challengeId, change.date).find(item => item.id === change.activityId)
+    const activity = activeActivities(data.activities.filter(item => item.challengeId === change.challengeId), change.date).find(item => item.id === change.activityId)
     if (!activity) throw new ApiError('INVALID', 'هذا النشاط غير متاح.')
+    if (!Number.isInteger(change.value) || change.value < 0 || change.value > (activity.type === 'boolean' ? 1 : 1_000_000))
+      throw new ApiError('INVALID', 'أدخل عددًا صحيحًا ضمن النطاق المسموح.')
     const key = change.challengeId + change.date
     const entries = data.days[key] ?? []
     const old = entries.find(item => item.activityId === change.activityId)
@@ -145,11 +145,18 @@ export const demoAdapter: Adapter = {
   },
   async updateProfile(profile) {
     const data = read()
-    Object.assign(data.users[0], profile)
+    if (profile.expectedShareProgress !== undefined && profile.expectedShareProgress !== data.users[0].shareProgress)
+      throw new ApiError('CONFLICT', 'تغيّر إعداد المشاركة في جلسة أخرى. راجع اختيارك قبل الحفظ.')
+    Object.assign(data.users[0], { displayName: profile.displayName, shareProgress: profile.shareProgress })
     write(data)
     return data.users[0]
   },
-  async admin() { return read() },
+  async admin() {
+    const { users, activities, memberships, challenges, invitations } = read()
+    return { users, activities, memberships, invitations, challenges: challenges.map(item => ({
+      ...item, status: lifecycle(item, dateKey(Date.now(), item.timezone)),
+    })) }
+  },
   async administer(action) {
     const data = read()
     let code: string | undefined
@@ -181,7 +188,8 @@ export const demoAdapter: Adapter = {
       case 'activity': {
         const item = action.activity
         const selected = resolve(data, item.challengeId)
-        const old = data.activities.filter(activity => activity.id === item.id).at(-1)
+        const old = data.activities.filter(activity => activity.id === item.id && activity.challengeId === selected.id).at(-1)
+        if (item.id && !old) throw new ApiError('NOT_FOUND', 'النشاط غير موجود في هذه الرحلة.')
         const today = dateKey(Date.now(), selected.timezone)
         const effectiveDate = today >= selected.startDate ? addDays(today, 1) : selected.startDate
         if (lifecycle(selected, effectiveDate) === 'completed') throw new ApiError('DAY_LOCKED', 'لا توجد أيام قادمة لتطبيق هذا التعديل.')

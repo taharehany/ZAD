@@ -4,6 +4,7 @@ import type { UpdateBase } from '../../types/domain'
 export type SyncState = 'idle' | 'saving' | 'saved' | 'offline' | 'error'
 type Draft<T> = Omit<T, 'expectedVersion' | 'requestId'>
 interface Slot<T> {
+  baseVersion: number
   draft?: Draft<T>
   attempted?: T
   timer?: ReturnType<typeof setTimeout>
@@ -26,7 +27,12 @@ export class SyncQueue<T extends UpdateBase, R> {
   }) {}
 
   enqueue(key: string, draft: Draft<T>) {
-    const slot = this.slots.get(key) ?? { running: false, attempts: 0 }
+    // Bind a draft to the version the user saw, even across a refresh or offline interval.
+    const slot = this.slots.get(key) ?? { running: false, attempts: 0, baseVersion: this.hooks.version(key) }
+    if (slot.rejected) {
+      slot.rejected = draft
+      return
+    }
     slot.draft = draft
     slot.rejected = undefined
     this.slots.set(key, slot)
@@ -44,7 +50,7 @@ export class SyncQueue<T extends UpdateBase, R> {
   private async flush(key: string, slot: Slot<T>) {
     if (!this.hooks.online()) { this.hooks.state(key, 'offline'); return }
     if (!slot.attempted && slot.draft) {
-      slot.attempted = { ...slot.draft, requestId: crypto.randomUUID(), expectedVersion: this.hooks.version(key) } as T
+      slot.attempted = { ...slot.draft, requestId: crypto.randomUUID(), expectedVersion: slot.baseVersion } as T
       slot.draft = undefined
     }
     const change = slot.attempted
@@ -53,8 +59,9 @@ export class SyncQueue<T extends UpdateBase, R> {
     slot.running = true
     try {
       const result = await this.hooks.send(change)
-      if (generation !== this.generation) return
+      if (generation !== this.generation || this.slots.get(key) !== slot) return
       this.hooks.confirm(key, result)
+      slot.baseVersion = change.expectedVersion + 1
       slot.attempted = undefined
       slot.attempts = 0
       slot.running = false
@@ -64,11 +71,17 @@ export class SyncQueue<T extends UpdateBase, R> {
         this.hooks.state(key, 'saved')
       }
     } catch (error) {
-      if (generation !== this.generation) return
+      if (generation !== this.generation || this.slots.get(key) !== slot) return
       slot.running = false
       if (!(error instanceof ApiError) || ['NETWORK', 'BUSY'].includes(error.code)) {
         if (!this.hooks.online()) { this.hooks.state(key, 'offline'); return }
         if (++slot.attempts <= 4) { this.schedule(key, slot, 500 * 2 ** (slot.attempts - 1)); return }
+        this.hooks.state(key, 'error')
+        this.hooks.fail(key, error, slot.draft ?? change)
+        return
+      }
+      if (error.code === 'AUTH') {
+        // Keep the exact attempted request, including its precondition, until re-authentication.
         this.hooks.state(key, 'error')
         this.hooks.fail(key, error, slot.draft ?? change)
         return
@@ -82,9 +95,16 @@ export class SyncQueue<T extends UpdateBase, R> {
     }
   }
 
-  resume(retry = false) {
+  discard(key: string) {
+    clearTimeout(this.slots.get(key)?.timer)
+    this.slots.delete(key)
+  }
+
+  resume(retry = false, onlyKey?: string) {
     for (const [key, slot] of this.slots) {
+      if (onlyKey !== undefined && onlyKey !== key) continue
       if (retry && slot.rejected) {
+        slot.baseVersion = this.hooks.version(key)
         slot.draft = slot.rejected
         slot.rejected = undefined
       }

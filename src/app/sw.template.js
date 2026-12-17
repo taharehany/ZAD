@@ -15,21 +15,14 @@ self.addEventListener('activate', event => {
   })())
 })
 self.addEventListener('message', event => {
-  if (event.data === 'ACTIVATE') void self.skipWaiting()
+  if (event.data === 'ACTIVATE') event.waitUntil(self.skipWaiting())
 })
 
+// Keep the HTML and its hashed imports at one revision until the update is accepted.
+// Never fetch or cache a navigation URL containing OAuth parameters.
 async function loadShell() {
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 5000)
-  let response
-  try {
-    response = await fetch(index, { cache: 'no-cache', signal: controller.signal })
-    if (response.ok) return response
-  } catch {
-    // An installed build can still start when the connection is unavailable.
-  } finally { clearTimeout(timeout) }
   const cache = await caches.open(CACHE)
-  return await cache.match(index) ?? response ?? Response.error()
+  return await cache.match(index) ?? fetch(index, { cache: 'no-store' })
 }
 
 self.addEventListener('fetch', event => {

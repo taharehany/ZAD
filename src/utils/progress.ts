@@ -16,8 +16,8 @@ export function summarize(day: DayRecord, today: string): DaySummary {
   const completion = eligible ? total / eligible : 0
   const state = day.date > today ? 'locked'
     : eligible > 0 && completed === eligible ? 'complete'
-    : day.date === today ? 'current'
-    : !eligible ? 'excused' : completion > 0 ? 'partial' : 'missed'
+    : !eligible ? 'excused'
+    : day.date === today ? 'current' : completion > 0 ? 'partial' : 'missed'
   return { date: day.date, eligible, completed, completion, state }
 }
 
@@ -58,11 +58,16 @@ export function statistics(days: DayRecord[], today: string) {
   return {
     summaries, elapsed, eligibleDays, streak, longest, totals, categories,
     elapsedRate: eligibleDays.length ? total / eligibleDays.length : 0,
-    fullRate: total / (days.length - elapsed.length + eligibleDays.length || 1),
+    fullRate: total / (summaries.filter(day => day.eligible > 0).length || 1),
     completed: elapsed.filter(day => day.state === 'complete').length,
     partial: elapsed.filter(day => day.completion > 0 && day.state !== 'complete').length,
     missed: elapsed.filter(day => day.state === 'missed').length,
   }
 }
 
-export const percentage = (value: number) => Math.round(value * 100)
+export const percentage = (value: number) => value >= 1 ? 100 : value <= 0 ? 0 : Math.min(99, Math.max(1, Math.round(value * 100)))
+
+export function averageCompletion(days: DaySummary[]) {
+  const eligible = days.filter(day => day.eligible && day.state !== 'locked')
+  return eligible.length ? eligible.reduce((total, day) => total + day.completion, 0) / eligible.length : null
+}

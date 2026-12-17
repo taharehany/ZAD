@@ -1,0 +1,91 @@
+/* 900px switches to touch navigation. Content stays at reading width on wide screens. */
+.sidebar {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  padding: 32px clamp(14px, 1.5vw, 24px) 20px;
+  gap: 36px;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  overflow-y: auto;
+}
+.brand, .profile-link, .side-nav a, .topbar, .topbar-actions { display: flex; align-items: center }
+.brand { gap: 12px; padding-inline: 12px; font-size: 2.125rem; color: var(--primary); line-height: 1.3; inline-size: fit-content }
+.brand-mark { display: inline-grid; place-items: center; background: #0b5a49; color: #ffe3a8; width: 46px; height: 46px; border-radius: 14px }
+.brand-mark svg { width: 78%; height: 78% }
+.side-nav { display: grid; gap: 6px }
+.side-nav a {
+  color: var(--muted);
+  gap: 14px;
+  padding: 11px 16px;
+  min-height: 49px;
+  font-size: 1.03rem;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+}
+.side-nav a:hover, .profile-link:hover { color: var(--primary); background: var(--elevated) }
+.side-nav a.active { color: var(--primary); background: var(--soft-green); font-weight: 700 }
+.side-nav a:nth-child(6) { margin-block-start: 31px; position: relative }
+.side-nav a:nth-child(6)::before { content: ''; position: absolute; inset-inline: 8px; inset-block-start: -19px; border-block-start: 1px solid var(--border) }
+.profile-link { gap: 10px; margin-block-start: auto; padding: 18px 4px 4px; border-block-start: 1px solid var(--border) }
+.profile-link span:nth-child(2) { display: grid; min-inline-size: 0 }
+.profile-link strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start }
+.profile-link small, .profile-link svg { color: var(--muted) }
+.profile-link svg { margin-inline-start: auto }
+.app-shell { margin-inline-start: var(--sidebar); padding-inline: clamp(22px, 3.55vw, 64px) }
+.app-body { max-inline-size: 1216px; margin-inline: auto; position: relative; padding-block: 32px calc(44px + var(--bottom)) }
+.main-content { min-inline-size: 0 }
+.page-intro { margin-block-end: var(--lg); padding-inline-end: 210px; animation: appear var(--duration) var(--ease) }
+.page-intro p { margin-block-start: 4px; color: var(--muted); font-size: var(--body) }
+.topbar { position: absolute; inset-inline-end: 0; inset-block-start: 42px; z-index: 2 }
+.topbar-actions { gap: 14px }
+.demo-label { color: var(--muted); font-size: var(--small); display: flex; align-items: center; gap: 7px }
+.demo-label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
+.topbar .top-avatar, .mobile-brand, .bottom-nav { display: none }
+.two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--gap) }
+@media (max-width: 900px) {
+  :root { --bottom: calc(66px + env(safe-area-inset-bottom, 0px)) }
+  .sidebar { display: none }
+  .app-shell { margin-inline: 0; padding-inline: max(clamp(14px,4vw,28px), env(safe-area-inset-right), env(safe-area-inset-left)) }
+  .app-body { padding-block: var(--safe-top) calc(24px + var(--bottom)) }
+  .topbar { position: static; justify-content: space-between; min-height: 68px; margin-block-end: 10px }
+  .topbar-actions { gap: 9px }
+  .topbar .top-avatar { display: grid }
+  .brand.mobile-brand { display: flex; padding: 0; font-size: 1.75rem; gap: 8px }
+  .mobile-brand .brand-mark { width: 36px; height: 36px; border-radius: 11px }
+  .demo-label { font-size: var(--caption); gap: 5px }
+  .page-intro { padding-inline-end: 0; margin-block-end: 18px }
+  .page-intro p { font-size: var(--small) }
+  .bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    background: var(--surface);
+    position: fixed;
+    z-index: 10;
+    inset-inline: 0;
+    inset-block-end: 0;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-block-start: 1px solid var(--border);
+  }
+  .bottom-nav a { min-height: 65px; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: var(--caption); color: var(--muted); font-weight: 600; position: relative }
+  .bottom-nav a.active { color: var(--primary); font-weight: 700 }
+  .bottom-nav a.active::before { content: ''; position: absolute; inset-block-start: 0; height: 3px; width: 34px; background: var(--primary); border-radius: 0 0 3px 3px }
+  .bottom-nav a:focus-visible { outline-offset: -4px }
+}
+@media (max-width: 710px) {
+  .two-columns { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 350px) {
+  .bottom-nav a { font-size: .75rem }
+  .topbar-actions { gap: 5px }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --bottom: calc(46px + env(safe-area-inset-bottom, 0px)) }
+  .bottom-nav a { min-height: 45px; display: flex; align-items: center; gap: 6px }
+}
+@media (min-width: 901px) {
+  .main-content:has(> .notice) { padding-block-start: 70px }
+}
